@@ -1,0 +1,12 @@
+$ErrorActionPreference='Stop'
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if(!(Test-Path -LiteralPath $compiler)){throw '.NET Framework compiler is missing'}
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ ("/out:$PSScriptRoot\DarkCrystalWelcome.exe") ("/win32manifest:$PSScriptRoot\Welcome.manifest") /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Xml.dll "$PSScriptRoot\Welcome.cs" "$PSScriptRoot\Wlan.cs" "$PSScriptRoot\Choose.cs" "$PSScriptRoot\Pointers.cs" "$PSScriptRoot\Look.cs"
+if($LASTEXITCODE -ne 0){throw 'Welcome application compilation failed'}
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ ("/out:$PSScriptRoot\CrystalStage.exe") ("/win32manifest:$PSScriptRoot\Welcome.manifest") /main:DarkCrystal.Stage /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.Core.dll "$PSScriptRoot\Stage.cs" "$PSScriptRoot\Look.cs"
+if($LASTEXITCODE -ne 0){throw 'Stage application compilation failed'}
+# Descriptions of the media interface of Windows, needed for the music widget.
+$framework=Split-Path $compiler;$media=@('Windows.Foundation.winmd','Windows.Media.winmd' | ForEach-Object {"/r:$env:WINDIR\System32\WinMetadata\$_"})
+$media+=@('System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll' | ForEach-Object {"/r:$framework\$_"})
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ ("/out:$PSScriptRoot\CrystalPanel.exe") ("/win32icon:$(Split-Path $PSScriptRoot)\Extras\CrystalOS.ico") ("/win32manifest:$PSScriptRoot\Panel.manifest") /main:DarkCrystal.Panel @media /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Data.dll /r:System.Management.dll /r:Accessibility.dll /r:System.Security.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$PSScriptRoot\Panel.cs" "$PSScriptRoot\Update.cs" "$PSScriptRoot\Helper.cs" "$PSScriptRoot\Autostart.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\Twins.cs" "$PSScriptRoot\ExplorerStyle.cs" "$PSScriptRoot\Tools.cs" "$PSScriptRoot\Uninstall.cs" "$PSScriptRoot\Net.cs" "$PSScriptRoot\Units.cs" "$PSScriptRoot\Usb.cs" "$PSScriptRoot\Ask.cs" "$PSScriptRoot\Shred.cs" "$PSScriptRoot\Live.cs" "$PSScriptRoot\Flow.cs" "$PSScriptRoot\Strip.cs" "$PSScriptRoot\Pointers.cs" "$PSScriptRoot\Look.cs"
+if($LASTEXITCODE -ne 0){throw 'Crystal OS window compilation failed'}

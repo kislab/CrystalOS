@@ -1,0 +1,13 @@
+{
+  "vlc-3.0.23-win64.exe": {"url": "https://download.videolan.org/pub/videolan/vlc/3.0.23/win64/vlc-3.0.23-win64.exe", "signer": "VideoLAN"},
+  "fdm_x64_setup.exe": {"url": "https://files2.freedownloadmanager.org/6/latest/fdm_x64_setup.exe", "signer": "Softdeluxe LLC"},
+  "SteamSetup.exe": {"url": "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe", "signer": "Valve Corp."},
+  "EpicInstaller-18.8.1.msi": {"url": "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi", "signer": "Epic Games Inc."},
+  "UbisoftConnectInstaller.exe": {"url": "https://static3.cdn.ubi.com/orbit/launcher_installer/UbisoftConnectInstaller.exe", "signer": "UBISOFT ENTERTAINMENT INC."},
+  "DiscordSetup.exe": {"url": "https://discord.com/api/downloads/distributions/app/installers/latest?channel=stable&platform=win&arch=x64", "signer": "Discord Inc."},
+  "windhawk_setup.exe": {"url": "https://ramensoftware.com/downloads/windhawk_setup.exe", "signer": "Open Source Developer"},
+  "StartAllBack_3.9.25_setup.exe": {"url": "https://www.startallback.com/download.php", "signer": "IP Zinukhov Stanislav Igorevich"},
+  "NVIDIA_app_v11.0.5.245.exe": {"url": "https://us.download.nvidia.com/nvapp/client/11.0.5.245/NVIDIA_app_v11.0.5.245.exe", "signer": "NVIDIA Corporation"},
+  "EAappInstaller.exe": {"url": "https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe", "signer": "Electronic Arts"},
+  "Battle.net-Setup.exe": {"url": "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live", "signer": "Blizzard Entertainment"}
+}
