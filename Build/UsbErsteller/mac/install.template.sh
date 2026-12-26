@@ -5,6 +5,7 @@
 SOURCE='__SOURCE__'
 POWERSHELL='__POWERSHELL__'
 SMALLEST=14000000000
+HOMEBREW='https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh'
 LIMIT=4294967295
 
 say(){ printf '%s\n' "$*"; }
@@ -20,7 +21,7 @@ WINDOW=0; UI=''; JOB=''; MOUNTED=''; RUN=''; SEEN=0; FROM=0; BEGAN=0; TOLD=''
 show(){
     local part whole
     part=$(awk -v d="$DONE" -v t="$TOTAL" 'BEGIN{p=t>0?d/t:0;if(p>1)p=1;printf "%.4f",p}')
-    whole=$(awk -v s="$STEP" -v p="$part" 'BEGIN{split("2 16 26 1 40 15",w," ");for(i=1;i<=s;i++)b+=w[i];printf "%.4f",(b+w[s+1]*p)/100}')
+    whole=$(awk -v own="${ISO:+1}" -v s="$STEP" -v p="$part" 'BEGIN{split("2 20 12 22 1 32 11",w," ");if(own)w[2]=0;for(i=1;i<=7;i++)a+=w[i];for(i=1;i<=s;i++)b+=w[i];printf "%.4f",(b+w[s+1]*p)/a}')
     if [ "$WINDOW" = 1 ]; then
         printf '{"page":%s,"sticks":%s,"latest":"%s","ready":%s,"step":%s,"part":%s,"whole":%s,"detail":"%s","error":"%s","iso":"%s","extra":%s,"tool":"%s","removed":%s,"stopping":%s}' \
             "$PAGE" "$STICKS" "$(clean "$LATEST")" "$READY" "$STEP" "$part" "$whole" "$(clean "$DETAIL")" "$(printf '%s' "$ERROR" | tr -d '"\\\000-\037' | cut -c1-400)" "$(clean "${ISO##*/}")" "$([ -n "$EXTRA" ] && echo true || echo false)" "$TOOL" "$REMOVED" "$STOPPING" > "$RUN/state.new" && mv "$RUN/state.new" "$RUN/state"
@@ -60,7 +61,7 @@ end_job(){ local kids; [ -n "$JOB" ] || return 0; kids=$(pgrep -P "$JOB"); kill 
 # Waits for the running job; $1 is a command that prints how many bytes are done.
 follow(){
     while kill -0 "$JOB" 2>/dev/null; do
-        if [ -n "$1" ]; then DONE=$($1); DONE=${DONE:-0}; [ "$STEP" = 2 ] || rate; fi
+        if [ -n "$1" ]; then DONE=$($1); DONE=${DONE:-0}; [ "$STEP" = 3 ] || rate; fi
         show
         if stopped; then end_job; fail "Abgebrochen.$2"; return 1; fi
         sleep .5
@@ -109,12 +110,12 @@ room(){
 loaded(){ echo $((BASE+$(length_of "$PART"))); }
 # Goes on where it stopped.
 fetch(){
-    local url="$1" tries=0 code; PART="$2"; rm -f "$PART"
+    local url="$1" keep="$3" tries=0 code; PART="$2"; [ -n "$keep" ] || rm -f "$PART"
     while :; do
         curl -fsSL -C - -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CrystalOS-USB' --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$PART" --url "$url" & JOB=$!
         follow loaded; code=$?; [ $code = 0 ] && [ -s "$PART" ] && return 0
         [ -n "$ERROR" ] && return 1
-        case $code in 22|33) rm -f "$PART";; esac
+        case $code in 22|33) [ -n "$keep" ] && [ $tries -lt 3 ] || rm -f "$PART";; esac
         tries=$((tries+1)); [ $tries -lt 7 ] || { fail "${CURRENT:-Crystal OS} ließ sich nicht laden. (curl $code)"; return 1; }
         note "Verbindung unterbrochen, neuer Versuch (curl $code)"; DETAIL='Verbindung unterbrochen, neuer Versuch'; show; sleep $((tries*2))
     done
@@ -138,7 +139,7 @@ programs(){
     local place="$WORK/Programme" title file url signer size total comma=''
     mkdir -p "$place"; json "$WORK/Teile/apps.json" name file url signer size > "$RUN/apps" && [ -s "$RUN/apps" ] || { fail 'Die Programmliste ist beschädigt.'; return 1; }
     awk -F'\t' '$2!~/^[A-Za-z0-9._-]+$/||$3!~/^https?:\/\/[^ ]+$/||$4~/["\\]/||$4==""||$5!~/^[0-9]+$/{e=1}END{exit e}' "$RUN/apps" || { fail 'Die Programmliste ist beschädigt.'; return 1; }
-    total=$(awk -F'\t' '{s+=$5}END{printf "%.0f",s}' "$RUN/apps"); BASE=0; begin 1 "$total" 0; printf '[' > "$WORK/Teile/Installer-Hashes.json"
+    total=$(awk -F'\t' '{s+=$5}END{printf "%.0f",s}' "$RUN/apps"); BASE=0; begin 2 "$total" 0; printf '[' > "$WORK/Teile/Installer-Hashes.json"
     while IFS=$'\t' read -r title file url signer size <&3; do
         CURRENT=$title
         if [ -n "$(find "$place/$file" -mtime -7 2>/dev/null)" ]; then note "$title: schon vorhanden"
@@ -160,29 +161,76 @@ image_tool(){
     follow percent || { [ -n "$ERROR" ] || fail "Das Windows-Abbild ließ sich nicht verarbeiten. $(tail -n 2 "$RUN/toolbad" | tr '\n' ' ')"; return 1; }
     DONE=$HIGH; show
 }
+# The official installer of Homebrew. It asks for the password through "sudo -A"; the answer goes straight to sudo and is kept nowhere.
+homebrew(){
+    [ "$TOOL" != intel ] || { fail "$INTEL"; return 1; }
+    id -Gn | grep -qw admin || { fail 'Homebrew fehlt auf diesem Mac, und nur ein Administrator kann es installieren. Bitte mit einem Administrator-Benutzer starten.'; return 1; }
+    DETAIL='Homebrew wird installiert, das dauert einige Minuten'; note "$DETAIL"; show
+    curl -fsSL --connect-timeout 20 --max-time 120 -o "$RUN/homebrew.sh" "$HOMEBREW" || { fail 'Homebrew ist gerade nicht erreichbar.'; return 1; }
+    cat > "$RUN/password" <<'CRYSTAL_ASK'
+#!/bin/bash
+exec osascript -e 'activate' -e 'text returned of (display dialog "Homebrew wird installiert. Dafür braucht macOS einmal das Passwort, mit dem du dich an diesem Mac anmeldest. Es wird nicht gespeichert." default answer "" with hidden answer with title "Crystal OS" buttons {"Abbrechen","OK"} default button 2 cancel button 1)'
+CRYSTAL_ASK
+    chmod 700 "$RUN/password"
+    NONINTERACTIVE=1 SUDO_ASKPASS="$RUN/password" $NATIVE /bin/bash "$RUN/homebrew.sh" > "$RUN/homebrew.log" 2>&1 & JOB=$!
+    follow '' || { [ -n "$ERROR" ] || fail "Homebrew ließ sich nicht installieren. $(tail -n 2 "$RUN/homebrew.log" | tr '\n' ' ')"; return 1; }
+    find_tool; [ -n "$BREW" ] || { fail 'Homebrew ließ sich nicht installieren.'; return 1; }
+}
+INTEL='Homebrew lässt sich auf Macs mit Intel-Chip nicht mehr neu installieren. Bitte den Stick an einem Mac mit Apple-Chip oder an einem Windows-PC erstellen.'
 # Homebrew installs the free program wimlib, if it is missing.
 tool(){
     find_tool; [ "$TOOL" = ok ] && return 0
-    [ "$TOOL" = brew ] || { fail 'Auf dem Mac fehlt Homebrew. Bitte auf brew.sh installieren und noch einmal starten.'; return 1; }
+    [ "$TOOL" = brew ] || homebrew || return 1
+    [ "$TOOL" = ok ] && return 0
     DETAIL='wimlib wird über Homebrew installiert'; note "$DETAIL"; show
-    "$BREW" install wimlib > "$RUN/brew.log" 2>&1 & JOB=$!
+    NONINTERACTIVE=1 "$BREW" install wimlib > "$RUN/brew.log" 2>&1 & JOB=$!
     follow '' || { [ -n "$ERROR" ] || fail "Homebrew konnte wimlib nicht installieren. $(tail -n 1 "$RUN/brew.log")"; return 1; }
     find_tool; [ "$TOOL" = ok ] || fail 'Homebrew konnte wimlib nicht installieren.'
 }
 find_tool(){
-    local d; WIMLIB=''; BREW=''; TOOL=none
+    local d; WIMLIB=''; BREW=''; TOOL=intel; NATIVE=''
+    [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && { TOOL=none; NATIVE='arch -arm64'; }
     for d in "$(command -v brew)" /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$d" ] && { BREW=$d; TOOL=brew; break; }; done
     for d in "$(command -v wimlib-imagex)" /opt/homebrew/bin/wimlib-imagex /usr/local/bin/wimlib-imagex; do [ -x "$d" ] && { WIMLIB=$d; TOOL=ok; break; }; done
 }
 # One edition, packed so that it unpacks fast, in parts below 4 GB. Kept for the next stick.
 windows_image(){
-    local place="$WORK/Windows" key; key="$(length_of "$ISO")|$(ls -ln "$ISO" | awk '{print $6,$7,$8}')|$EDITION"
-    if [ "$(cat "$place/Quelle.txt" 2>/dev/null)" != "$key" ]; then
+    local place="$WORK/Windows"; DONE=40
+    if [ "$(cat "$place/Quelle.txt" 2>/dev/null)" != "$KEY" ]; then
         rm -rf "$place"; mkdir -p "$place"; room 16500000000 || return 1
-        image_tool 0 720 'Das Windows-Abbild wird umgepackt' export "$IMAGE" "$EDITION" "$place/install.wim" --compress=LZX:20 --check || return 1
+        image_tool 40 720 'Das Windows-Abbild wird umgepackt' export "$IMAGE" "$EDITION" "$place/install.wim" --compress=LZX:20 --check || return 1
         image_tool 720 960 'Das Abbild wird geteilt' split "$place/install.wim" "$place/install.swm" 3800 --check || return 1
-        rm -f "$place/install.wim"; printf '%s' "$key" > "$place/Quelle.txt"
+        rm -f "$place/install.wim"; printf '%s' "$KEY" > "$place/Quelle.txt"
     else note 'Das Windows-Abbild vom letzten Mal wird verwendet.'; fi
+}
+# Windows straight from Microsoft: the file its own Media Creation Tool uses. The checksum comes with Crystal OS over a secure connection.
+# IMAGE stays empty if everything made from this file is still there.
+microsoft(){
+    local title url size sum have; IMAGE=''; ESD="$WORK/Windows.esd"
+    IFS=$'\t' read -r title url size sum <<< "$(json "$WORK/Teile/windows.json" name url size sha256)"; sum=$(printf '%s' "$sum" | tr 'a-f' 'A-F')
+    printf '%s %s %s\n' "$url" "$size" "$sum" | grep -Eq '^https?://[^ "]+ [1-9][0-9]{0,11} [0-9A-F]{64}$' || { fail 'Die Angaben zu Windows sind unvollständig.'; return 1; }
+    WINDOWS_SUM=$sum; KEY="$sum|$EDITION"; BASE=0; begin 1 "$size" 0
+    if [ "$(cat "$WORK/Microsoft/Quelle.txt" 2>/dev/null)" = "$sum" ] && [ "$(cat "$WORK/Windows/Quelle.txt" 2>/dev/null)" = "$KEY" ]; then note "$title vom letzten Mal wird verwendet."; DONE=$size; show; return 0; fi
+    if [ ! -f "$ESD" ]; then
+        have=$(length_of "$ESD.teil"); [ "$have" -le "$size" ] || { rm -f "$ESD.teil"; have=0; }
+        room $((size-have+17500000000)) || return 1
+        note "$title wird bei Microsoft geladen, $(size_text "$size")"; begin 1 "$size" "$have"
+        [ "$have" = "$size" ] || { CURRENT='Windows 11'; fetch "$url" "$ESD.teil" keep || { CURRENT=''; return 1; }; CURRENT=''; }
+        mv "$ESD.teil" "$ESD"
+    fi
+    DONE=$size; DETAIL='Wird geprüft'; show; sha "$ESD" > "$RUN/sum" & JOB=$!; follow '' || return 1
+    [ "$(cat "$RUN/sum")" = "$sum" ] || { rm -f "$ESD"; fail 'Die Windows-Datei von Microsoft ist beschädigt und wurde gelöscht. Bitte noch einmal starten.'; return 1; }
+    note "$title: Prüfsumme von Microsoft stimmt"; IMAGE=$ESD
+}
+# The file holds the setup medium, the two start systems and the editions. The first three become the usual folders of an ISO.
+medium(){
+    local place="$WORK/Microsoft" to="$WORK/Microsoft/Medium" f
+    [ -d "$place" ] && chmod -R u+w "$place"; rm -rf "$place"; mkdir -p "$to" || return 1
+    image_tool 0 20 'Windows wird ausgepackt' apply "$IMAGE" 1 "$to" || return 1
+    chmod -R u+w "$to"; rm -f "$to/sources/boot.wim"
+    image_tool 20 30 'Das Startsystem wird ausgepackt' export "$IMAGE" 2 "$to/sources/boot.wim" --compress=LZX && image_tool 30 40 'Das Startsystem wird ausgepackt' export "$IMAGE" 3 "$to/sources/boot.wim" --boot || return 1
+    for f in sources/boot.wim efi/boot/bootx64.efi; do [ -f "$to/$f" ] || { fail "In der Windows-Datei von Microsoft fehlt $f."; return 1; }; done
+    printf '%s' "$WINDOWS_SUM" > "$place/Quelle.txt"
 }
 boot_image(){
     local own="$WORK/Teile/boot" copy="$WORK/Teile/boot.wim"; cp "$1/sources/boot.wim" "$copy" && chmod u+w "$copy" || { fail 'Das Startprogramm ließ sich nicht kopieren.'; return 1; }
@@ -193,21 +241,29 @@ boot_image(){
 # Files for the stick: place on the stick, tab, file on this Mac. Later layers win.
 layer(){ ( cd "$1" && find . -type f ! -name .DS_Store ) | sed 's#^\./##' | awk -v d="$1" -v p="$2" '{print p $0 "\t" d "/" $0}'; }
 WINDOWS_PARTS='^sources/install[0-9]*\.(wim|esd|swm)	'
+german(){
+    "$WIMLIB" info "$IMAGE" "$EDITION" > "$RUN/about" 2>/dev/null
+    grep -Eq 'Architecture: +x86_64' "$RUN/about" && grep -Eq 'Default Language: +de-DE' "$RUN/about" || fail 'Bitte die deutsche ISO von Windows 11 für x64-Geräte nehmen.'
+}
 assemble(){
     local iso="$1" setup='sources/$OEM$/$1/CustomSetup/'
     tool || return 1
-    IMAGE="$iso/sources/install.esd"; [ -f "$IMAGE" ] || IMAGE="$iso/sources/install.wim"; [ -f "$IMAGE" ] || { fail 'In dieser ISO-Datei fehlt das Windows-Abbild.'; return 1; }
-    EDITION='Windows 11 Home'; "$WIMLIB" info "$IMAGE" "$EDITION" > "$RUN/about" 2>/dev/null
-    grep -Eq 'Architecture: +x86_64' "$RUN/about" && grep -Eq 'Default Language: +de-DE' "$RUN/about" || { fail 'Bitte die deutsche ISO von Windows 11 für x64-Geräte nehmen.'; return 1; }
-    parts && programs || return 1
-    begin 2 1000 0; windows_image && boot_image "$iso" || return 1
+    EDITION='Windows 11 Home'
+    if [ -n "$iso" ]; then
+        IMAGE="$iso/sources/install.esd"; [ -f "$IMAGE" ] || IMAGE="$iso/sources/install.wim"; [ -f "$IMAGE" ] || { fail 'In dieser ISO-Datei fehlt das Windows-Abbild.'; return 1; }
+        KEY="$(length_of "$ISO")|$(ls -ln "$ISO" | awk '{print $6,$7,$8}')|$EDITION"; german && parts || return 1
+    else parts && microsoft || return 1; [ -z "$IMAGE" ] || german || return 1; fi
+    programs || return 1; begin 3 1000 0
+    if [ -z "$iso" ]; then [ -z "$IMAGE" ] || medium || return 1; iso="$WORK/Microsoft/Medium"; fi
+    windows_image && boot_image "$iso" || return 1
+    [ -n "$ISO" ] || rm -f "$ESD" # everything needed from it is kept unpacked
     { layer "$iso" '' | grep -Eiv "$WINDOWS_PARTS"; layer "$WORK/Teile/media" ''; [ -d "$WORK/Teile/zusatz" ] && layer "$WORK/Teile/zusatz" ''
       cut -f2 "$RUN/apps" | awk -v p="$setup" -v w="$WORK" '{print p "Apps/" $0 "\t" w "/Programme/" $0}'
       printf '%sInstaller-Hashes.json\t%s\n' "$setup" "$WORK/Teile/Installer-Hashes.json"; printf 'sources/boot.wim\t%s\n' "$WORK/Teile/boot.wim"
       layer "$WORK/Windows" 'sources/' | grep '\.swm	'; } > "$RUN/all"
 }
 finished_iso(){
-    local iso="$1"; note 'Die Datei ist bereits ein fertiges Crystal OS.'; begin 2 1000 0; layer "$iso" '' > "$RUN/all"
+    local iso="$1"; note 'Die Datei ist bereits ein fertiges Crystal OS.'; begin 3 1000 0; layer "$iso" '' > "$RUN/all"
     [ "$(length_of "$iso/sources/install.wim")" -gt $LIMIT ] || return 0
     tool && rm -rf "$WORK/Geteilt" && mkdir -p "$WORK/Geteilt" && room "$(length_of "$iso/sources/install.wim")" && image_tool 0 1000 'Das Abbild wird geteilt' split "$iso/sources/install.wim" "$WORK/Geteilt/install.swm" 3800 || return 1
     { layer "$iso" '' | grep -Eiv "$WINDOWS_PARTS"; layer "$WORK/Geteilt" 'sources/'; } > "$RUN/all"
@@ -226,40 +282,40 @@ compare_all(){
 create(){
     local disk="$1" size="$2" chosen="$3" iso="$RUN/iso" f bytes i broken=' Der Stick ist noch nicht fertig und muss neu erstellt werden.'
     ERROR=''; STOPPING=false; CURRENT=''; PAGE=2; mkdir -p "$WORK" || { fail 'Der Ordner für den Download ließ sich nicht anlegen.'; return 1; }
-    note '--------------------'; note "Start auf macOS $(sw_vers -productVersion 2>/dev/null)"; note "Stick: $chosen"; note "Windows-Datei: $ISO${EXTRA:+, Zusatzdatei: $EXTRA}"
-    begin 0 1 0 'Die Windows-Datei wird geöffnet'; rm -rf "$WORK/Teile"
-    mkdir -p "$iso"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$iso" "$ISO" || { fail 'macOS konnte die ISO-Datei nicht öffnen.'; return 1; }
+    note '--------------------'; note "Start auf macOS $(sw_vers -productVersion 2>/dev/null)"; note "Stick: $chosen"; note "Windows: ${ISO:-wird bei Microsoft geladen}${EXTRA:+, Zusatzdatei: $EXTRA}"
+    begin 0 1 0; rm -rf "$WORK/Teile"
+    if [ -z "$ISO" ]; then assemble '' || return 1; else
+    DETAIL='Die Windows-Datei wird geöffnet'; show; mkdir -p "$iso"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$iso" "$ISO" || { fail 'macOS konnte die ISO-Datei nicht öffnen.'; return 1; }
     MOUNTED="$iso"
     for f in sources/boot.wim efi/boot/bootx64.efi; do [ -f "$iso/$f" ] || { fail "In dieser ISO-Datei fehlt $f. Sie ist keine Windows-Installation."; return 1; }; done
-    if [ -f "$iso/ModernSetup/media.tag" ]; then finished_iso "$iso" || return 1; else assemble "$iso" || return 1; fi
+    if [ -f "$iso/ModernSetup/media.tag" ]; then finished_iso "$iso" || return 1; else assemble "$iso" || return 1; fi; fi
     awk -F'\t' '{k=tolower($1);if(!(k in s))o[++n]=k;s[k]=$0}END{for(i=1;i<=n;i++)print s[o[i]]}' "$RUN/all" > "$RUN/plan"
     cut -f2 "$RUN/plan" | tr '\n' '\0' | xargs -0 ls -lnd > "$RUN/sizes" || { fail 'Nicht alle Dateien sind vorhanden.'; return 1; }
     [ "$(awk '{if($5>m)m=$5}END{printf "%.0f",m}' "$RUN/sizes")" -le $LIMIT ] || { fail 'Eine Datei ist zu groß für den Stick.'; return 1; }
     bytes=$(awk '{s+=$5}END{printf "%.0f",s}' "$RUN/sizes"); note "$(wc -l < "$RUN/plan" | tr -d ' ') Dateien, zusammen $(size_text "$bytes")"
     [ $((bytes+300000000)) -lt "$size" ] || { fail "Der Stick ist zu klein. Nötig sind $(size_text $((bytes+300000000)))."; return 1; }
-    begin 3 1 0 'Dauert nur einen Moment'
+    begin 4 1 0 'Dauert nur einen Moment'
     # The number of a disk can change when something is plugged in. The stick must still be exactly the chosen one.
     find_sticks > "$RUN/again"; [ "$(grep "^$disk|" "$RUN/again" | cut -d'|' -f1-3)" = "$chosen" ] || { fail 'Der gewählte Stick wurde gewechselt. Es wurde nichts gelöscht.'; return 1; }
     note 'Stick löschen'; diskutil eraseDisk FAT32 CRYSTALOS MBRFormat "/dev/$disk" > "$RUN/erase" 2>&1 || { fail "Der Stick ließ sich nicht löschen. $(tail -n 1 "$RUN/erase")"; return 1; }
     USB=$(mounted_at "${disk}s1"); [ -n "$USB" ] && [ -d "$USB" ] || { fail 'Der gelöschte Stick wurde nicht geöffnet.'; return 1; }
-    note 'Dateien schreiben'; begin 4 "$bytes" 0
+    note 'Dateien schreiben'; begin 5 "$bytes" 0
     put_all 2> "$RUN/copy" & JOB=$!
     follow written "$broken" || { [ -n "$ERROR" ] || fail "Das Schreiben ist fehlgeschlagen. $(tail -n 1 "$RUN/copy") Falls macOS nach Zugriff auf Wechselmedien fragt, bitte erlauben."; return 1; }
     sync
     # Opened again, so that the files come from the stick and not from the memory of the Mac.
     diskutil unmountDisk "/dev/$disk" > /dev/null 2>&1 || diskutil unmountDisk force "/dev/$disk" > /dev/null 2>&1; diskutil mountDisk "/dev/$disk" > /dev/null 2>&1
     USB=$(mounted_at "${disk}s1"); [ -n "$USB" ] && [ -d "$USB" ] || { fail 'Der Stick ließ sich zum Prüfen nicht öffnen.'; return 1; }
-    note 'Stick prüfen'; begin 5 "$bytes" 0; echo 0 > "$RUN/compared"
+    note 'Stick prüfen'; begin 6 "$bytes" 0; echo 0 > "$RUN/compared"
     compare_all & JOB=$!
     follow compared "$broken" || { [ -n "$ERROR" ] || fail "Der Stick hat Daten falsch gespeichert ($(cat "$RUN/bad" 2>/dev/null)). Er ist wahrscheinlich defekt."; return 1; }
     for i in 1 2 3 4 5; do diskutil eject "/dev/$disk" > /dev/null 2>&1 && break; sleep 2; done
     note 'Fertig. Alle Dateien wurden zurückgelesen und stimmen.'
 }
-# A Windows file that was just downloaded is found by itself, and next to it the private additions.
+# The private additions are found by themselves, in the downloads or next to a Windows file of one's own.
 find_files(){
-    local f d
-    if [ -z "$ISO" ]; then while IFS= read -r f; do [ -f "$f" ] && [ "$(length_of "$f")" -gt 4000000000 ] && { ISO=$f; break; }; done <<< "$(ls -t "$HOME/Downloads"/Win11*.iso 2>/dev/null)"; fi
-    EXTRA=''; for d in "${ISO%/*}" "$HOME/Downloads"; do [ -n "$ISO" ] && [ -f "$d/CrystalOS-Zusatz.zip" ] && { EXTRA="$d/CrystalOS-Zusatz.zip"; break; }; done
+    local d
+    EXTRA=''; for d in "${ISO%/*}" "$HOME/Downloads"; do [ -n "$d" ] && [ -f "$d/CrystalOS-Zusatz.zip" ] && { EXTRA="$d/CrystalOS-Zusatz.zip"; break; }; done
 }
 choose_iso(){ local f; f=$(ask 'return POSIX path of (choose file with prompt "Windows-11-ISO wählen" of type {"iso","public.iso-image"})'); [ -n "$f" ] && ISO=$f; }
 detach(){ [ -n "$MOUNTED" ] && { hdiutil detach -quiet "$MOUNTED" 2>/dev/null || hdiutil detach -quiet -force "$MOUNTED" 2>/dev/null; MOUNTED=''; }; }
@@ -279,8 +335,8 @@ work(){
 ask(){ osascript -e 'on run a' -e 'activate' -e "$1" -e 'end run' "${@:2}" 2>/dev/null; }
 with_dialogs(){
     local list choice line
-    find_tool; [ "$TOOL" != none ] || { ask 'display dialog "Auf dem Mac fehlt Homebrew. Bitte auf brew.sh installieren und noch einmal starten." with title "Crystal OS" buttons {"OK"} default button 1'; return 1; }
-    find_files; [ -n "$ISO" ] || choose_iso; [ -n "$ISO" ] || return 1; find_files
+    find_tool; [ "$TOOL" != intel ] || { ask 'display dialog (item 1 of a) with title "Crystal OS" buttons {"OK"} default button 1' "$INTEL"; return 1; }
+    find_files
     manifest || { ask 'display dialog "Die neueste Version ist gerade nicht erreichbar." with title "Crystal OS" buttons {"OK"} default button 1'; return 1; }
     while :; do
         find_sticks > "$RUN/sticks"
@@ -315,11 +371,10 @@ mac(){
         fi
         tick=$((tick+1)); listen
         case "$ANSWER" in
-            'start '*) if [ $READY = true ] && [ -n "$ISO" ]; then set -- $ANSWER; work "$2" "$3"; fi;;
-            remove) rm -rf "$WORK/Programme" "$WORK/Windows" "$WORK/Teile.zip"; REMOVED=true; show;;
+            'start '*) if [ $READY = true ]; then set -- $ANSWER; work "$2" "$3"; fi;;
+            remove) chmod -R u+w "$WORK/Microsoft" 2>/dev/null; rm -rf "$WORK/Programme" "$WORK/Windows" "$WORK/Microsoft" "$WORK/Windows.esd" "$WORK/Windows.esd.teil" "$WORK/Teile.zip"; REMOVED=true; show;;
             pick) choose_iso; tick=0; continue;;
-            get) open 'https://www.microsoft.com/de-de/software-download/windows11';;
-            brew) open 'https://brew.sh/de/';;
+            auto) ISO=''; tick=0; continue;;
             log) open_log;;
             again) PAGE=0; STICKS=null; old='-'; tick=0; show;;
             close) break;;

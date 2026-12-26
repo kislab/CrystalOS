@@ -148,6 +148,16 @@ try {
             [CrystalWindows]::Titles([int[]]$ids,[string[]]$files) | Where-Object {$_ -match 'fehlgeschlagen|fehler\b|\bfailed\b|\berror\b'} | Select-Object -First 1
         }catch{}
     }
+    # Battle.net only writes its error into its own log and then waits for ever ("ErrorLog" and "ErrorText" in Apps.json).
+    function Test-ErrorLog($Job){
+        if(!$Job.App.ErrorLog -or !$Job.App.ErrorText){return $false}
+        try{
+            $file=Get-ChildItem -Path $Job.App.ErrorLog -File -ErrorAction SilentlyContinue | Where-Object CreationTime -ge $Job.Started.AddSeconds(-5) | Sort-Object CreationTime | Select-Object -Last 1
+            if(!$file){return $false}
+            $stream=New-Object IO.FileStream $file.FullName,'Open','Read','ReadWrite, Delete'
+            try{return (New-Object IO.StreamReader $stream).ReadToEnd().Contains($Job.App.ErrorText)}finally{$stream.Dispose()}
+        }catch{return $false}
+    }
     # One look at a running installer. Returns its result, 'Retry', or nothing while it still works.
     function Step-App($Job,[string[]]$Names){
         $app=$Job.App;$process=$Job.Process;$now=Get-Date
@@ -167,12 +177,12 @@ try {
                 return @{Status='Installed';Code=0}
             }
             if(($now-$Job.LookedAt).TotalSeconds -ge 10){
-                $Job.LookedAt=$now;$title=Get-ErrorWindow $process.Id
+                $Job.LookedAt=$now;$title=Get-ErrorWindow $process.Id;if(!$title -and !$detected -and (Test-ErrorLog $Job)){$title='Fehler im Protokoll des Herstellers'}
                 if(!$title){$Job.ErrorAt=$null}elseif(!$Job.ErrorAt){$Job.ErrorAt=$now}
                 else{
                     # Still there after ten seconds. Only the installer started here and its own children are ended.
                     & taskkill.exe /PID $process.Id /T /F | Out-Null;[void]$process.WaitForExit(15000)
-                    if([int]$tries[$app.Name] -lt 2){$tries[$app.Name]=1+[int]$tries[$app.Name];return @{Status='Retry'}}
+                    if([int]$tries[$app.Name] -lt 2){$tries[$app.Name]=1+[int]$tries[$app.Name];return @{Status='Retry';Later=$true}}
                     return @{Status="NeedsAttention: Der Installer meldet: $title"}
                 }
             }
@@ -186,6 +196,8 @@ try {
         if($app.Completion -eq 'Detection' -and $detected){$code=0}
         if($code -notin 0,3010,1641){return @{Status="NeedsAttention: Installation nicht bestätigt (ExitCode=$code). Herstellerfenster und Logs prüfen.";Code=$code}}
         if($detected){Close-Windows $app;return @{Status='Installed';Code=$code}}
+        # The error window was closed by hand.
+        if([int]$tries[$app.Name] -lt 2 -and (Test-ErrorLog $Job)){$tries[$app.Name]=1+[int]$tries[$app.Name];return @{Status='Retry';Later=$true}}
         # Online bootstrappers may launch a child and exit. Allow detection to settle.
         if(($now-$Job.ExitedAt).TotalMinutes -ge 10){return @{Status="NeedsAttention: Installation nicht bestätigt (ExitCode=$code). Herstellerfenster und Logs prüfen.";Code=$code}}
     }
@@ -203,7 +215,8 @@ try {
             $step=Step-App $job $names
             if(!$step){continue}
             [void]$jobs.Remove($job);$job.Process.Dispose()
-            if($step.Status -eq 'Retry'){$rows[$job.App.Name].State='Waiting';$waiting.Insert(0,$job.App);continue}
+            # After an error the others go first: a slow PC is quieter then.
+            if($step.Status -eq 'Retry'){$rows[$job.App.Name].State='Waiting';if($step.Later){$waiting.Add($job.App)}else{$waiting.Insert(0,$job.App)};continue}
             if($step.Halt){$halt=$step.Status -replace '^NeedsAttention: '}
             elseif($jobs.Count){Write-Active $jobs[0].App.Name}else{Remove-Item -LiteralPath $activePath -ErrorAction SilentlyContinue}
             Complete-App $job.App $step.Status $step.Code

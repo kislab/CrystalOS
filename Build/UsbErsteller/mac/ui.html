@@ -22,7 +22,7 @@ h2{position:absolute;font-size:20px;font-weight:600}.quiet{color:#96969c}.soft{c
 </style></head><body><canvas id="c" width="1000" height="1120"></canvas><div class="mid word" id="word"></div><div class="mid head" id="head"></div><div class="mid sub" id="sub"></div><div id="right"></div>
 <script>
 var S={page:0,sticks:null,latest:'Neueste Version wird gesucht …',ready:false},chosen='',sure=0,shown=0,count=0,view=-1,last='';
-var steps=['Crystal OS laden','Programme laden','Windows vorbereiten','Stick löschen','Dateien schreiben','Stick prüfen'];
+var steps=['Crystal OS laden','Windows laden','Programme laden','Windows vorbereiten','Stick löschen','Dateien schreiben','Stick prüfen'];
 // The page answers through its title; the program around it reads that.
 function tell(t){document.title='#'+(++count)+' '+t}
 function el(tag,cls,text,style){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(style)e.style.cssText=style;return e}
@@ -35,20 +35,20 @@ function draw(){
   var now=Date.now(),asked=now-sure<5000,sign=JSON.stringify([S,chosen,view,asked]);if(sign===last)return;last=sign;
   var r=document.getElementById('right');r.textContent='';var pick=find();
   if(view===0){
-    texts('USB','Crystal OS auf einen USB-Stick',S.latest+(S.iso?'\n'+S.iso:'')+(S.extra?'\nmit deiner Zusatzdatei':''));r.append(el('h2','','Welcher Stick?','top:50px'),el('div','quiet','Mindestens 16 GB','position:absolute;top:80px;font-size:14px'));
+    texts('USB','Crystal OS auf einen USB-Stick',S.latest+'\n'+(S.iso||'Windows 11 kommt direkt von Microsoft')+(S.extra?'\nmit deiner Zusatzdatei':''));r.append(el('h2','','Welcher Stick?','top:50px'),el('div','quiet','Mindestens 16 GB','position:absolute;top:80px;font-size:14px'));
     var l=S.sticks;if(!l||!l.length)r.append(el('div','soft',l?'Kein passender USB-Stick gefunden. Steck einen ein, er erscheint hier von selbst.':'Sticks werden gesucht …','position:absolute;top:124px;width:380px;line-height:1.35'));
     else l.slice(0,4).forEach(function(s,i){var b=el('button','stick'+(key(s)===chosen?' on':''),null,'top:'+(112+i*66)+'px');b.append(el('b','',s.name+'  ·  '+s.text),el('small','',s.note));b.onclick=function(){chosen=key(s);draw()};r.append(b)});
-    if(S.tool==='none'){r.append(el('div','soft','Auf dem Mac fehlt noch Homebrew. Damit wird das Windows-Abbild umgepackt.','position:absolute;top:384px;width:380px;line-height:1.35'),button('word2','Homebrew holen',function(){tell('brew')}))}
-    else{var p=button('word2',S.iso?'Andere ISO-Datei wählen':'Windows-11-ISO auswählen',function(){tell('pick')});p.style.top='418px';r.append(p);if(!S.iso)r.append(button('word2','Bei Microsoft laden',function(){tell('get')}))}
-    r.append(button('go','Weiter',function(){view=1;draw()},!pick||!S.ready||!S.iso||S.tool==='none'));
+    if(S.tool==='intel')r.append(el('div','soft','Homebrew lässt sich auf Macs mit Intel-Chip nicht mehr neu installieren. Bitte einen Mac mit Apple-Chip oder einen Windows-PC nehmen.','position:absolute;top:384px;width:380px;line-height:1.35'));
+    else{var p=button('word2',S.iso?'Andere ISO-Datei wählen':'Eigene Windows-ISO verwenden',function(){tell('pick')});p.style.top='418px';r.append(p);if(S.iso)r.append(button('word2','Doch automatisch',function(){tell('auto')}))}
+    r.append(button('go','Weiter',function(){view=1;draw()},!pick||!S.ready||S.tool==='intel'));
   }else if(view===1){
     texts('Achtung','Alles auf dem Stick wird gelöscht','Das lässt sich nicht rückgängig machen.',true);
     r.append(el('h2','','Dieser Stick wird gelöscht','top:98px'),el('div','',pick.name+'  ·  '+pick.text,'position:absolute;top:144px;font-size:26px;font-weight:200;white-space:nowrap'),el('div','soft',pick.note,'position:absolute;top:188px'),
-      el('div','quiet','Danach startet jeder PC mit UEFI davon und richtet Crystal OS ein.'+(S.tool==='brew'?' Vorher installiert Homebrew das freie Programm wimlib auf diesem Mac.':''),'position:absolute;top:236px;width:380px;line-height:1.35'),
+      el('div','quiet','Danach startet jeder PC mit UEFI davon und richtet Crystal OS ein.'+(S.tool==='brew'?' Vorher installiert Homebrew das freie Programm wimlib auf diesem Mac.':S.tool==='none'?' Vorher werden Homebrew und das freie Programm wimlib auf diesem Mac installiert. Dafür wirst du nach deinem Mac-Passwort gefragt.':''),'position:absolute;top:236px;width:380px;line-height:1.35'),
       button('word2','Zurück',function(){view=0;draw()}),button('go','Löschen und erstellen',function(){tell('start '+pick.id+' '+pick.size)}));
   }else if(view===2){
     texts(Math.floor((S.whole||0)*100)+' %',steps[S.step||0],S.detail||'');
-    steps.forEach(function(t,i){var e=el('div','step'+(i===S.step?' now':i<S.step?' past':''),null,'top:'+(100+i*46)+'px');e.append(el('span','',t),el('span','',i<S.step?'fertig':i===S.step?Math.floor((S.part||0)*100)+' %':''));r.append(e)});
+    var y=0;steps.forEach(function(t,i){if(i===1&&S.iso)return;var e=el('div','step'+(i===S.step?' now':i<S.step?' past':''),null,'top:'+(100+46*y++)+'px');e.append(el('span','',t),el('span','',i<S.step?'fertig':i===S.step?Math.floor((S.part||0)*100)+' %':''));r.append(e)});
     r.append(button('word2',S.stopping?'Wird abgebrochen …':asked?'Wirklich abbrechen?':'Abbrechen',function(){if(Date.now()-sure<5000)tell('stop');else{sure=Date.now();draw();setTimeout(draw,5100)}}));
   }else if(view===3){
     texts('Fertig','Der USB-Stick ist bereit','Alle Dateien wurden zurückgelesen und stimmen.');r.append(el('h2','','So geht es weiter','top:98px'));

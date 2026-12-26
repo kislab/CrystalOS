@@ -44,7 +44,7 @@ try{
     $list=foreach($a in $apps){$l=$links.($a.File);if(!$l){throw "No address for $($a.File)"};[ordered]@{name=$a.Name;file=$a.File;url=$l.url;signer=$l.signer;size=(Get-Item -LiteralPath "$payload\Apps\$($a.File)").Length}}
     [IO.File]::WriteAllText("$temp\apps.json",(ConvertTo-Json @($list) -Depth 3),$plain)
     [IO.File]::WriteAllText("$temp\winpeshl.ini","[LaunchApps]`r`nX:\ModernSetup\DarkCrystalSetup.exe`r`n",[Text.Encoding]::ASCII)
-    $all=@{'apps.json'="$temp\apps.json";'boot/winpeshl.ini'="$temp\winpeshl.ini";'boot/DarkCrystalSetup.exe'="$build\ModernSetup\DarkCrystalSetup.exe"}
+    $all=@{'apps.json'="$temp\apps.json";'windows.json'="$PSScriptRoot\Windows.json";'boot/winpeshl.ini'="$temp\winpeshl.ini";'boot/DarkCrystalSetup.exe'="$build\ModernSetup\DarkCrystalSetup.exe"}
     foreach($k in $public.Keys){$all["media/$k"]=$public[$k]}
     foreach($f in Get-ChildItem "$build\ModernSetup\Tools\wimlib" -File | Where-Object {$_.Name -match '^(COPYING.*\.txt|README\.txt|wimlib-imagex\.exe|libwim-15\.dll)$'}){$all["tools/wimlib/$($f.Name)"]=$f.FullName}
     $update=@{};foreach($k in $public.Keys){if($k.StartsWith($setup)){$in=$k.Substring($setup.Length);if($in -notlike 'Cursors/*' -and $in -notin 'Schemes.json','CrystalOS.scr'){$update[$in]=$public[$k]}}}

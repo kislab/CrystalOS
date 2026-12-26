@@ -9,5 +9,5 @@
  {"Name":"StartAllBack","File":"StartAllBack_3.9.25_setup.exe","Arguments":"/silent","Detect":"StartAllBack","Online":false,"CloseProcesses":["StartAllBackCfg"],"Order":13},
  {"Name":"NVIDIA App","File":"NVIDIA_app_v11.0.5.245.exe","Arguments":"-s -noreboot","Detect":"NVIDIA App","Online":false,"Hardware":"NVIDIA","Order":9},
  {"Name":"EA App","File":"EAappInstaller.exe","Arguments":"/quiet /norestart","Detect":"^EA app$","Online":true,"Order":6,"Msi":true},
- {"Name":"Battle.net","File":"Battle.net-Setup.exe","Arguments":"--silent --lang=deDE --installpath=\"C:\\Program Files (x86)\\Battle.net\"","Detect":"Battle[.]net","Online":true,"Completion":"Detection","CloseProcesses":["Battle.net"],"Order":2}
+ {"Name":"Battle.net","File":"Battle.net-Setup.exe","Arguments":"--silent --lang=deDE --installpath=\"C:\\Program Files (x86)\\Battle.net\"","Detect":"Battle[.]net","Online":true,"Completion":"Detection","CloseProcesses":["Battle.net"],"ErrorLog":"C:\\ProgramData\\Battle.net\\Setup\\*\\Logs\\battle.net-setup-*.log","ErrorText":"UISTATE_RUNNING_ERROR","Order":2}
 ]

@@ -6,7 +6,7 @@ Windows 11 Home (Deutsch, x64) mit eigenem schwarz-goldenen Setup, automatischer
 
 ## USB-Stick erstellen
 
-Du brauchst einen USB-Stick ab 16 GB und die deutsche [Windows-11-ISO von Microsoft](https://www.microsoft.com/de-de/software-download/windows11). Liegt sie im Ordner „Downloads“, wird sie von selbst gefunden.
+Du brauchst nur einen USB-Stick ab 16 GB, rund 25 GB freien Platz und Internet. Den Rest holt der Ersteller selbst: Windows 11 direkt bei Microsoft (etwa 6 GB) und die Programme bei ihren Herstellern.
 
 **Windows** (PowerShell, fragt nach Administratorrechten):
 
@@ -14,7 +14,7 @@ Du brauchst einen USB-Stick ab 16 GB und die deutsche [Windows-11-ISO von Micros
 irm https://raw.githubusercontent.com/kislab/CrystalOS/main/install.ps1 | iex
 ```
 
-**Mac** (Terminal, braucht [Homebrew](https://brew.sh/de/)):
+**Mac mit Apple-Chip** (Terminal, installiert [Homebrew](https://brew.sh/de/) und wimlib von selbst, falls sie fehlen, und fragt dafür nach dem Mac-Passwort):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kislab/CrystalOS/main/install.sh | bash
@@ -26,7 +26,7 @@ Danach im Fenster den Stick wählen. **Alles auf dem Stick wird gelöscht.** Am 
 
 ## Was passiert dabei?
 
-Hier liegen kein Windows und keine Programme anderer Hersteller. Der Ersteller nimmt deine ISO von Microsoft, lädt die Programme direkt bei ihren Herstellern und setzt alles auf deinem PC zusammen. Unter Windows wird die Unterschrift jedes Herstellers sofort geprüft, bei einem am Mac erstellten Stick vor der Installation.
+Hier liegen kein Windows und keine Programme anderer Hersteller. Der Ersteller lädt Windows bei Microsoft, vergleicht die Prüfsumme, lädt die Programme direkt bei ihren Herstellern und setzt alles auf deinem PC zusammen. Unter Windows wird die Unterschrift jedes Herstellers sofort geprüft, bei einem am Mac erstellten Stick vor der Installation.
 
 Du brauchst eine eigene Windows-Lizenz. Für die Programme gelten die Bedingungen ihrer Hersteller. Crystal OS ist kein Produkt von Microsoft.
 
