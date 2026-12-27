@@ -11,6 +11,8 @@ LIMIT=4294967295
 say(){ printf '%s\n' "$*"; }
 # Text for JSON: names of drives come from outside.
 clean(){ printf '%s' "$1" | tr -d '"\\\000-\037' | cut -c1-120; }
+# "2,3 von 6,2 GB": both in the unit of the whole.
+amount(){ awk -v n="$1" -v a="$2" 'BEGIN{split("Byte KB MB GB TB",u," ");i=1;if(n>a)n=a;while(a>=1000&&i<5){a/=1000;n/=1000;i++}s=sprintf("%.1f von %.1f",n,a);gsub(/\./,",",s);print s" "u[i]}'; }
 size_text(){ awk -v n="$1" 'BEGIN{split("Byte KB MB GB TB",u," ");i=1;while(n>=1000&&i<5){n/=1000;i++}s=sprintf((i==1||n>=100)?"%.0f":"%.1f",n);sub(/\./,",",s);print s" "u[i]}'; }
 length_of(){ if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 
@@ -44,9 +46,10 @@ note(){ [ -d "$WORK" ] && printf '%s  %s\n' "$(date '+%d.%m.%Y %H:%M:%S')" "$1" 
 open_log(){ [ -f "$WORK/Protokoll.txt" ] && open -e "$WORK/Protokoll.txt"; }
 begin(){ STEP=$1; TOTAL=$2; DONE=$3; FROM=$3; BEGAN=$(date +%s); DETAIL="${4:-}"; show; }
 rate(){
-    local s=$(( $(date +%s) - BEGAN )); [ "$s" -ge 3 ] && [ "$DONE" -gt "$FROM" ] || return 0
+    local s=$(( $(date +%s) - BEGAN )) much; [ "$TOTAL" -gt 1 ] || return 0
+    much="${CURRENT:+$CURRENT  ·  }$(amount "$DONE" "$TOTAL")"; [ "$s" -ge 3 ] && [ "$DONE" -gt "$FROM" ] || { DETAIL=$much; return 0; }
     DETAIL=$(awk -v d=$((DONE-FROM)) -v l=$((TOTAL-DONE)) -v s="$s" 'BEGIN{v=d/s;m=int(l/v/60+.999);if(m<1)m=1;printf "%.1f MB/s  ·  noch etwa %d %s",v/1000000,m,m==1?"Minute":"Minuten"}' | sed 's/\./,/')
-    [ -z "$CURRENT" ] || DETAIL="$CURRENT  ·  $DETAIL"
+    DETAIL="$much  |  $DETAIL" # the window begins a new line there
 }
 stopped(){
     if [ "$WINDOW" = 1 ]; then
@@ -397,26 +400,35 @@ cat > "$RUN/ui.html" <<'CRYSTAL_HTML'
 *{box-sizing:border-box;margin:0;user-select:none;-webkit-user-select:none}
 body{width:960px;height:560px;overflow:hidden;background:#0c0c0e;color:#f1eee6;font:15px "Segoe UI",-apple-system,"Helvetica Neue",sans-serif;cursor:default}
 canvas{position:absolute;left:0;top:0;width:500px;height:560px}
-.mid{position:absolute;text-align:center}.word{left:116px;top:80px;width:264px;height:264px;line-height:256px;font-size:46px;font-weight:200}.word.long{font-size:34px}
-.head{left:28px;top:406px;width:440px;font-size:20px;font-weight:600}.sub{left:48px;top:440px;width:400px;color:#96969c;line-height:1.35;white-space:pre-line}
+.mid{position:absolute;text-align:center}.word{left:116px;top:89px;width:264px;height:264px;line-height:258px;font-size:46px;font-weight:200}.word.long{font-size:34px}
+.head{left:28px;top:406px;width:440px;font-size:20px;font-weight:600}.sub{left:48px;top:438px;width:400px;color:#96969c;font-size:14px;line-height:1.35;white-space:pre-line}
 .bad .head{color:#ff8a70}
-#right{position:absolute;left:520px;top:0;width:392px;height:560px}
-h2{position:absolute;font-size:20px;font-weight:600}.quiet{color:#96969c}.soft{color:#c4c3c0}
-.stick{position:absolute;left:0;width:392px;height:58px;padding:8px 8px 0 48px;cursor:pointer;background:none;border:0;color:#c4c3c0;font:inherit;text-align:left}
-.stick:hover,.stick:focus-visible{background:#141417;outline:0}.stick.on{background:#1e1c1a;color:#f1eee6;font-weight:600}
-.stick:before{content:"";position:absolute;left:18px;top:25px;width:8px;height:8px;border-radius:50%;background:#5c5c62}.stick.on:before{background:#fffaf0;left:16px;top:23px;width:12px;height:12px;box-shadow:0 0 18px 5px rgba(255,227,184,.35)}
-.stick b{display:block;font-size:16px;font-weight:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stick small{font-size:13px;font-weight:400;color:#96969c}
-.go{position:absolute;left:172px;top:484px;width:220px;height:44px;border:0;border-radius:22px;background:#ffe3b8;color:#0c0c0e;font:600 15px "Segoe UI",-apple-system,sans-serif;cursor:pointer}
-.go:hover{background:#fffaf0}.go:disabled{background:#2b2b30;color:#96969c;cursor:default}
-.word2{position:absolute;left:0;top:484px;height:44px;border:0;padding:0;background:none;color:#c4c3c0;font:inherit;cursor:pointer}.word2:hover{color:#ffe3b8}
-.go:focus-visible,.word2:focus-visible{outline:2px solid #fffaf0;outline-offset:2px}
-.step{position:absolute;left:40px;width:352px;display:flex;justify-content:space-between;color:#96969c;font-size:16px}.step:before{content:"";position:absolute;left:-31px;top:8px;width:6px;height:6px;border-radius:50%;background:#4a4a51}
-.step.past{color:#c4c3c0}.step.past:before{background:#ffe3b8}.step.now{color:#f1eee6;font-weight:600;font-size:18px}.step.now:before{background:#fffaf0;left:-33px;top:7px;width:10px;height:10px;box-shadow:0 0 18px 6px rgba(255,227,184,.35)}
-.step span:last-child{font-size:14px;font-weight:400}.step.now span:last-child{color:#ffe3b8}
-.row{position:absolute;left:0;display:flex;gap:20px;color:#c4c3c0;align-items:center}.row i{font:200 24px "Segoe UI",-apple-system,sans-serif;color:#ffe3b8;width:16px}
-</style></head><body><canvas id="c" width="1000" height="1120"></canvas><div class="mid word" id="word"></div><div class="mid head" id="head"></div><div class="mid sub" id="sub"></div><div id="right"></div>
+#brand{position:absolute;left:32px;top:24px;font-size:14px;font-weight:600;color:#c4c3c0;padding-left:26px}
+#brand:before{content:"";position:absolute;left:0;top:2px;width:13px;height:13px;border:2px solid #ffe3b8;border-radius:50%}#brand:after{content:"";position:absolute;left:6px;top:0;width:6px;height:6px;border-radius:50%;background:#fffaf0}
+#right{position:absolute;left:496px;top:0;width:432px;height:560px}
+.tab{position:absolute;top:22px;width:102px;height:26px;font-size:13px;color:#96969c;border-bottom:3px solid #2b2b30}.tab.past{border-color:#ffe3b8}.tab.now{color:#f1eee6;font-weight:600;border-color:#ffe3b8}.bad .tab.now{border-color:#ff8a70}
+.card{position:absolute;left:0;top:68px;width:432px;height:400px;border:1px solid #2b2b30;border-radius:18px;background:#141417;animation:in .25s ease-out}.bad .card{border-color:#7c493f}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}.still{animation:none}
+.card:after{content:"";position:absolute;left:24px;right:24px;top:344px;border-top:1px solid #2b2b30}
+h2{position:absolute;left:24px;top:22px;font-size:20px;font-weight:600}.note{position:absolute;left:24px;top:50px;width:384px;font-size:14px;color:#96969c;line-height:1.35}
+.stick{position:absolute;left:11px;width:408px;height:60px;padding:9px 15px 0 56px;cursor:pointer;background:none;border:1px solid transparent;border-radius:12px;color:#c4c3c0;font:inherit;text-align:left}
+.stick:hover,.stick:focus-visible{background:#1b1b1f;outline:0}.stick.on{background:#26221d;border-color:#a8967b;color:#f1eee6}.stick.red{background:#271b19;border-color:#7c493f;color:#f1eee6;cursor:default;height:76px;padding-top:16px}
+.stick b{display:block;font-size:16px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:80px}.on b,.red b{font-weight:600}.stick small{font-size:13px;color:#96969c}.stick em{position:absolute;right:15px;top:12px;font-style:normal}.on em{color:#ffe3b8;font-weight:600}
+.usb{position:absolute;left:19px;top:24px;width:18px;height:23px;border:2px solid currentColor;border-radius:4px}.usb:before{content:"";position:absolute;left:1px;top:-9px;width:8px;height:7px;border:2px solid currentColor;border-bottom:0}.on .usb{color:#ffe3b8}.red .usb{top:32px;color:#ff8a70}
+.none{position:absolute;left:24px;right:24px;top:172px;text-align:center;line-height:1.6}.none b{font-weight:600}.none .usb{position:relative;display:block;left:0;top:0;margin:0 auto 26px;transform:scale(1.5);color:#a8967b}
+.go,.ghost{position:absolute;top:492px;height:44px;border-radius:22px;font:600 15px "Segoe UI",-apple-system,sans-serif;cursor:pointer}.go{left:212px;width:220px;border:0;background:#ffe3b8;color:#0c0c0e}.go:hover{background:#fffaf0}.bad .go.del{background:#ff8a70}.bad .go.del:hover{background:#ffa692}.go:disabled{background:#232327;color:#7a7a80;cursor:default}
+.ghost{left:0;width:180px;border:1px solid #3a3a40;background:none;color:#c4c3c0;font-weight:400}.ghost:hover{border-color:#ffe3b8;color:#ffe3b8}.ghost:disabled{color:#96969c;border-color:#2b2b30;cursor:default}
+.link{position:absolute;left:24px;top:358px;border:0;padding:0;background:none;color:#c4c3c0;font:14px "Segoe UI",-apple-system,sans-serif;cursor:pointer}.link:hover{color:#ffe3b8}.link.two{left:auto;right:24px}
+.go:focus-visible,.ghost:focus-visible,.link:focus-visible{outline:2px solid #fffaf0;outline-offset:2px}
+.step{position:absolute;left:62px;width:346px;display:flex;justify-content:space-between;color:#96969c;font-size:16px}.step:after{content:"";position:absolute;left:-27px;top:20px;height:26px;border-left:2px solid #2b2b30}.step.end:after{display:none}.step.past:after{border-color:#ffe3b8}
+.step:before{content:"";position:absolute;left:-33px;top:4px;width:14px;height:14px;border:2px solid #3a3a40;border-radius:50%;box-sizing:border-box;text-align:center}.step.past{color:#c4c3c0}.step.past:before{content:"✓";background:#ffe3b8;border-color:#ffe3b8;color:#0c0c0e;font:700 10px/11px -apple-system,"Segoe UI",sans-serif}
+.step.now{color:#f1eee6;font-weight:600}.step.now:before{background:#fffaf0;border-color:#ffe3b8;box-shadow:0 0 16px 5px rgba(255,227,184,.3)}.step.now span:last-child{color:#ffe3b8;font-size:14px}
+.bar{position:absolute;left:0;top:25px;width:346px;height:3px;border-radius:2px;background:#2b2b30}.bar i{display:block;height:3px;border-radius:2px;background:#ffe3b8}
+.row{position:absolute;left:24px;display:flex;gap:16px;color:#c4c3c0;align-items:center}.row i{font:400 14px/28px "Segoe UI",-apple-system,sans-serif;color:#ffe3b8;width:30px;height:30px;border:1px solid #a8967b;border-radius:50%;background:#26221d;text-align:center}.row.dot i{width:6px;height:6px;border:0;background:#ffe3b8}
+@media(prefers-reduced-motion:reduce){.card{animation:none}}
+</style></head><body><canvas id="c" width="1000" height="1120"></canvas><div class="mid word" id="word"></div><div class="mid head" id="head"></div><div class="mid sub" id="sub"></div><div id="brand">Crystal OS</div><div id="right"></div>
 <script>
-var S={page:0,sticks:null,latest:'Neueste Version wird gesucht …',ready:false},chosen='',sure=0,shown=0,count=0,view=-1,last='';
+var S={page:0,sticks:null,latest:'Neueste Version wird gesucht …',ready:false},chosen='',sure=0,shown=0,count=0,view=-1,last='',seen=-1;
 var steps=['Crystal OS laden','Windows laden','Programme laden','Windows vorbereiten','Stick löschen','Dateien schreiben','Stick prüfen'];
 // The page answers through its title; the program around it reads that.
 function tell(t){document.title='#'+(++count)+' '+t}
@@ -428,41 +440,48 @@ function texts(w,h,s,bad){word.textContent=w;word.className='mid word'+(w.length
 function button(cls,text,fn,off){var b=el('button',cls,text);b.disabled=!!off;b.onclick=fn;return b}
 function draw(){
   var now=Date.now(),asked=now-sure<5000,sign=JSON.stringify([S,chosen,view,asked]);if(sign===last)return;last=sign;
-  var r=document.getElementById('right');r.textContent='';var pick=find();
+  var right=document.getElementById('right'),pick=find(),r=el('div','card'+(seen===view?' still':''));right.textContent='';seen=view;var at=view===4?2:view;
+  ['Auswählen','Bestätigen','Erstellen','Fertig'].forEach(function(t,i){right.append(el('div','tab'+(i===at?' now':i<at?' past':''),t,'left:'+i*110+'px'))});right.append(r);
+  function title(h,n){r.append(el('h2','',h),el('div','note',n||''))}
+  function list(all,y,step,dot){all.forEach(function(t,i){var e=el('div','row'+(dot?' dot':''),null,'top:'+(y+i*step)+'px');e.append(el('i','',dot?'':i+1),el('span','',t));r.append(e)})}
   if(view===0){
-    texts('USB','Crystal OS auf einen USB-Stick',S.latest+'\n'+(S.iso||'Windows 11 kommt direkt von Microsoft')+(S.extra?'\nmit deiner Zusatzdatei':''));r.append(el('h2','','Welcher Stick?','top:50px'),el('div','quiet','Mindestens 16 GB','position:absolute;top:80px;font-size:14px'));
-    var l=S.sticks;if(!l||!l.length)r.append(el('div','soft',l?'Kein passender USB-Stick gefunden. Steck einen ein, er erscheint hier von selbst.':'Sticks werden gesucht …','position:absolute;top:124px;width:380px;line-height:1.35'));
-    else l.slice(0,4).forEach(function(s,i){var b=el('button','stick'+(key(s)===chosen?' on':''),null,'top:'+(112+i*66)+'px');b.append(el('b','',s.name+'  ·  '+s.text),el('small','',s.note));b.onclick=function(){chosen=key(s);draw()};r.append(b)});
-    if(S.tool==='intel')r.append(el('div','soft','Homebrew lässt sich auf Macs mit Intel-Chip nicht mehr neu installieren. Bitte einen Mac mit Apple-Chip oder einen Windows-PC nehmen.','position:absolute;top:384px;width:380px;line-height:1.35'));
-    else{var p=button('word2',S.iso?'Andere ISO-Datei wählen':'Eigene Windows-ISO verwenden',function(){tell('pick')});p.style.top='418px';r.append(p);if(S.iso)r.append(button('word2','Doch automatisch',function(){tell('auto')}))}
-    r.append(button('go','Weiter',function(){view=1;draw()},!pick||!S.ready||S.tool==='intel'));
+    texts('USB','Crystal OS auf einen USB-Stick',S.latest+'\n'+(S.iso||'Windows 11 kommt direkt von Microsoft')+(S.extra?'\nmit deiner Zusatzdatei':''));
+    title('Welcher Stick?',S.tool==='intel'?'Homebrew lässt sich auf Macs mit Intel-Chip nicht mehr neu installieren. Bitte einen Mac mit Apple-Chip oder einen Windows-PC nehmen.':'Mindestens 16 GB. Der Inhalt wird später gelöscht.');
+    var l=S.sticks,y=S.tool==='intel'?110:80;if(!l||!l.length){var n=el('div','none');n.append(el('span','usb'),el('b','',l?'Steck einen USB-Stick ein':'Sticks werden gesucht …'));if(l)n.append(el('div','quiet','Er erscheint hier von selbst.'));n.lastChild.style.color=l?'#96969c':'';r.append(n)}
+    else l.slice(0,3).forEach(function(s,i){var b=el('button','stick'+(key(s)===chosen?' on':''),null,'top:'+(y+i*66)+'px');b.append(el('span','usb'),el('b','',s.name),el('small','',s.note),el('em','',s.text));b.onclick=function(){chosen=key(s);draw()};r.append(b)});
+    if(l&&l.length>3)r.append(el('div','note','Weitere Sticks erscheinen, wenn du einen abziehst.','top:'+(y+204)+'px'));
+    if(S.tool!=='intel'){r.append(button('link',S.iso?'Andere ISO-Datei wählen':'Eigene Windows-ISO verwenden',function(){tell('pick')}));if(S.iso)r.append(button('link two','Doch automatisch',function(){tell('auto')}))}
+    right.append(button('go','Weiter',function(){view=1;draw()},!pick||!S.ready||S.tool==='intel'));
   }else if(view===1){
-    texts('Achtung','Alles auf dem Stick wird gelöscht','Das lässt sich nicht rückgängig machen.',true);
-    r.append(el('h2','','Dieser Stick wird gelöscht','top:98px'),el('div','',pick.name+'  ·  '+pick.text,'position:absolute;top:144px;font-size:26px;font-weight:200;white-space:nowrap'),el('div','soft',pick.note,'position:absolute;top:188px'),
-      el('div','quiet','Danach startet jeder PC mit UEFI davon und richtet Crystal OS ein.'+(S.tool==='brew'?' Vorher installiert Homebrew das freie Programm wimlib auf diesem Mac.':S.tool==='none'?' Vorher werden Homebrew und das freie Programm wimlib auf diesem Mac installiert. Dafür wirst du nach deinem Mac-Passwort gefragt.':''),'position:absolute;top:236px;width:380px;line-height:1.35'),
-      button('word2','Zurück',function(){view=0;draw()}),button('go','Löschen und erstellen',function(){tell('start '+pick.id+' '+pick.size)}));
+    texts('Achtung','Alles auf dem Stick wird gelöscht','Das lässt sich nicht rückgängig machen.',true);title('Dieser Stick wird gelöscht','Bitte noch einmal genau hinsehen.');
+    var c=el('div','stick red',null,'top:84px');c.append(el('span','usb'),el('b','',pick.name),el('small','',pick.text+'  ·  '+pick.note));r.append(c);
+    list(['Der Stick startet danach jeden PC mit UEFI','Er richtet dort Crystal OS ein'],190,34,true);
+    if(S.tool==='brew'||S.tool==='none')r.append(el('div','note',S.tool==='brew'?'Vorher installiert Homebrew das freie Programm wimlib auf diesem Mac.':'Vorher werden Homebrew und das freie Programm wimlib auf diesem Mac installiert. Dafür wirst du nach deinem Mac-Passwort gefragt.','top:268px'));
+    right.append(button('ghost','Zurück',function(){view=0;draw()}),button('go del','Löschen und erstellen',function(){tell('start '+pick.id+' '+pick.size)}));
   }else if(view===2){
-    texts(Math.floor((S.whole||0)*100)+' %',steps[S.step||0],S.detail||'');
-    var y=0;steps.forEach(function(t,i){if(i===1&&S.iso)return;var e=el('div','step'+(i===S.step?' now':i<S.step?' past':''),null,'top:'+(100+46*y++)+'px');e.append(el('span','',t),el('span','',i<S.step?'fertig':i===S.step?Math.floor((S.part||0)*100)+' %':''));r.append(e)});
-    r.append(button('word2',S.stopping?'Wird abgebrochen …':asked?'Wirklich abbrechen?':'Abbrechen',function(){if(Date.now()-sure<5000)tell('stop');else{sure=Date.now();draw();setTimeout(draw,5100)}}));
+    texts(Math.floor((S.whole||0)*100)+' %',steps[S.step||0],(S.detail||'').replace('  |  ','\n'));
+    var y=0;steps.forEach(function(t,i){if(i===1&&S.iso)return;var part=Math.floor((S.part||0)*100),e=el('div','step'+(i===S.step?' now':i<S.step?' past':'')+(i===6?' end':''),null,'top:'+(28+44*y++)+'px');e.append(el('span','',t));if(i===S.step){var b=el('div','bar'),p=el('i');p.style.width=part+'%';b.append(p);e.append(b,el('span','',part+' %'))}r.append(e)});
+    right.append(button('ghost',S.stopping?'Wird abgebrochen …':asked?'Wirklich abbrechen?':'Abbrechen',function(){if(Date.now()-sure<5000)tell('stop');else{sure=Date.now();draw();setTimeout(draw,5100)}}));
   }else if(view===3){
-    texts('Fertig','Der USB-Stick ist bereit','Alle Dateien wurden zurückgelesen und stimmen.');r.append(el('h2','','So geht es weiter','top:98px'));
-    ['Stick abziehen und in den Windows-PC stecken','Beim Einschalten F12, F11, F8 oder Esc drücken','Den USB-Stick auswählen','Crystal OS führt durch den Rest'].forEach(function(t,i){var e=el('div','row',null,'top:'+(142+i*52)+'px');e.append(el('i','',i+1),el('span','',t));r.append(e)});
-    r.append(button('word2',S.removed?'Gelöscht':'Geladenes löschen',function(){tell('remove')},S.removed),button('go','Schließen',function(){tell('close')}));
+    texts('','Der USB-Stick ist bereit','Alle Dateien wurden zurückgelesen und stimmen.');title('So geht es weiter','Den Stick kannst du jetzt abziehen.');
+    list(['Stick in den PC stecken, der neu eingerichtet wird','Beim Einschalten F12, F11, F8 oder Esc drücken','Den USB-Stick auswählen','Crystal OS führt durch den Rest'],92,58);
+    right.append(button('ghost',S.removed?'Gelöscht':'Geladenes löschen',function(){tell('remove')},S.removed),button('go','Schließen',function(){tell('close')}));
   }else{
-    texts('Stopp','Es hat nicht geklappt','',true);r.append(el('h2','','Was passiert ist','top:98px'),el('div','soft',S.error||'','position:absolute;top:140px;width:390px;line-height:1.4'),button('go','Noch einmal',function(){chosen='';tell('again')}));
+    texts('Stopp','Es hat nicht geklappt','Es geht dort weiter, wo es aufgehört hat.',true);title('Was passiert ist','Genaueres steht im Protokoll.');r.append(el('div','soft',S.error||'','position:absolute;left:24px;top:92px;width:384px;line-height:1.4;max-height:240px;overflow:hidden'));right.append(button('go','Noch einmal',function(){chosen='';tell('again')}));
   }
-  if(view>1){var o=button('word2','Protokoll öffnen',function(){tell('log')});o.style.top='418px';r.append(o)}
+  if(view>1)r.append(button('link','Protokoll öffnen',function(){tell('log')}));
 }
 var word=document.getElementById('word'),head=document.getElementById('head'),sub=document.getElementById('sub'),g=document.getElementById('c').getContext('2d');
 function ring(ms){
-  var bad=view===1||view===4,rgb=bad?[255,138,112]:[255,227,184],rest=[43,43,48],cx=248,cy=212,r=132,turn=ms%4200/4200,tail=.34;
+  var bad=view===1||view===4,rgb=bad?[255,138,112]:[255,227,184],rest=[43,43,48],cx=248,cy=221,r=126,turn=ms%4200/4200,tail=.34;
   if(view===2){shown+=((S.whole||0)-shown)*.12;turn=shown;tail=Math.max(.002,shown)}else if(view===3)turn=tail=.999;else if(bad)turn=.62;
   var pulse=.5+.5*Math.sin(ms/3600*2*Math.PI),a=turn*2*Math.PI,x=cx+r*Math.sin(a),y=cy-r*Math.cos(a),i;
   g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,500,560);
   var glow=g.createRadialGradient(x,y,0,x,y,r*1.42);for(i=0;i<=16;i++)glow.addColorStop(i/16,'rgba('+rgb+','+(.5+.1*pulse)*(Math.exp(-4.4*i/16)-Math.exp(-4.4))/(1-Math.exp(-4.4))+')');
   g.fillStyle=glow;g.fillRect(0,0,500,560);g.fillStyle='#0c0c0e';g.beginPath();g.arc(cx,cy,r,0,7);g.fill();g.strokeStyle='rgb('+rest+')';g.lineWidth=1.5;g.stroke();
   for(i=0;i<60;i++){var p=Math.pow((i+1)/60,2.2),k=.16+.84*p,from=(turn-tail+tail*i/60)*2*Math.PI-Math.PI/2;g.strokeStyle='rgb('+rest.map(function(c,n){return Math.round(c+(rgb[n]-c)*k)})+')';g.lineWidth=1.5+3*p;g.beginPath();g.arc(cx,cy,r,from,from+tail/60*2*Math.PI+.007);g.stroke()}
+  for(i=0;i<72;i++){var q=i/72,near=(turn-q+1)%1,lit=near<=tail?.25+.75*(1-near/tail):0,b=q*2*Math.PI,r1=r+20,r2=r1+(i%6?5:9);if(view===3)lit=.8;if(bad)lit*=.6;g.strokeStyle='rgb('+rest.map(function(c,n){return Math.round(c+(rgb[n]-c)*lit*.8)})+')';g.lineWidth=1;g.beginPath();g.moveTo(cx+r1*Math.sin(b),cy-r1*Math.cos(b));g.lineTo(cx+r2*Math.sin(b),cy-r2*Math.cos(b));g.stroke()}
+  if(view===3){g.strokeStyle='#ffe3b8';g.lineWidth=5;g.lineCap=g.lineJoin='round';g.beginPath();g.moveTo(cx-34,cy+3);g.lineTo(cx-10,cy+26);g.lineTo(cx+35,cy-22);g.stroke();g.lineCap='butt'}
   g.fillStyle='#fffaf0';g.beginPath();g.arc(x,y,8+pulse,0,7);g.fill();requestAnimationFrame(ring);
 }
 view=0;draw();requestAnimationFrame(ring);tell('ready');

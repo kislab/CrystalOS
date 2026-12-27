@@ -99,7 +99,8 @@ Copy-Item "$PSScriptRoot\Installer-Common.ps1","$PSScriptRoot\Install-All.ps1","
 Copy-Item "$PSScriptRoot\Version.json" $payload -Force # version and address for the updates, written by Build-Release.ps1 -Prepare
 New-Item -ItemType Directory -Force -Path "$payload\Windhawk","$payload\Extras" | Out-Null
 Copy-Item "$PSScriptRoot\Extras\Ordner.ico","$PSScriptRoot\Extras\Startknopf.png","$PSScriptRoot\Extras\Startton.wav" "$payload\Extras" -Force
-New-Item -ItemType Directory -Force -Path "$payload\Extras\Klang" | Out-Null
+New-Item -ItemType Directory -Force -Path "$payload\Extras\Klang","$payload\Extras\Symbole" | Out-Null
+Copy-Item "$PSScriptRoot\Extras\Symbole\*.ico" "$payload\Extras\Symbole" -Force
 Copy-Item "$PSScriptRoot\Extras\Klang\*.wav" "$payload\Extras\Klang" -Force
 Copy-Item "$PSScriptRoot\Windhawk\*" "$payload\Windhawk" -Force
 $wallpaper = Join-Path $media 'sources\$OEM$\$$\Web\Wallpaper\CrystalOS'

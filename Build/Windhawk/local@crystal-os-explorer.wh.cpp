@@ -2,7 +2,7 @@
 // @id              crystal-os-explorer
 // @name            Crystal OS Explorer
 // @description     Der Explorer im Stil von Crystal OS: schwarzes Glas, goldene Linien, runde Reiter
-// @version         1.0.0
+// @version         2.1.0
 // @author          Crystal OS
 // @include         explorer.exe
 // @architecture    x86-64
@@ -25,7 +25,8 @@ Der Explorer im Stil von Crystal OS:
 
 * ein Fenster aus schwarzem Glas
 * runde Reiter, Adress- und Suchfeld als Kapsel, goldene Pfeile
-* Auswahl, Navigationsleiste und Bildlaufleisten in der Akzentfarbe
+* Auswahl, Navigationsleiste, Symbole und Bildlaufleisten in der Akzentfarbe
+* arbeitet mit StartAllBack zusammen, wenn dort die Windows-11-Ansicht gilt
 
 An- und abschalten: mit dem Schalter dieses Mods oder im Fenster "Crystal OS".
 Nicht gleichzeitig mit "Windows 11 File Explorer Styler" oder "Translucent
@@ -47,6 +48,8 @@ stammen aus TranslucentTB und "Translucent Windows".
 */
 // ==/WindhawkModSettings==
 
+#include <psapi.h>
+#include <fstream>
 #include <xamlom.h>
 
 #include <atomic>
@@ -136,6 +139,10 @@ const Theme g_themeCrystal = {{
         L"CornerRadius=15"}},
     ThemeTargetStyles{L"AppBarButton#backButton, AppBarButton#forwardButton, AppBarButton#upButton, AppBarButton#refreshButton", {
         L"Foreground:=$Light"}},
+    ThemeTargetStyles{L"AppBarButton > Grid#Root > Border#AppBarButtonInnerBorder", {
+        L"CornerRadius=10"}},
+    ThemeTargetStyles{L"AppBarSeparator > Grid#RootGrid > Rectangle#SeparatorRectangle", {
+        L"Fill:=$Line"}},
     ThemeTargetStyles{L"Grid#HomeViewRootGrid", {
         L"Background=Transparent"}},
     ThemeTargetStyles{L"FileExplorerExtensions.GalleryViewControl#GalleryViewControl > Grid", {
@@ -164,7 +171,7 @@ const Theme g_themeCrystal = {{
 }, {}, {
     L"CrystalAccent@Dark=$AccentDark",
     L"CrystalAccent@Light=$AccentLight",
-    L"CrystalField@Dark=#1AFFFFFF",
+    L"CrystalField@Dark=#14FFE9CC",
     L"CrystalField@Light=#99FFFFFF",
     L"CrystalMenu@Dark=#F7121214",
     L"CrystalMenu@Light=#F7F7F7F8",
@@ -807,6 +814,8 @@ using namespace std::string_view_literals;
 #include <commctrl.h>
 #include <d2d1_1.h>
 #include <dwmapi.h>
+#include <psapi.h>
+#include <fstream>
 #include <roapi.h>
 #include <shlwapi.h>
 #include <uxtheme.h>
@@ -7444,9 +7453,183 @@ void HandleVirtualizingRepeater(ElementId elementId, FrameworkElement element) {
 
 void MergeResourceVariables();
 
+// The icons of the command bar are SVG files of Windows with a fixed blue. A
+// copy in the accent color takes their place.
+struct TintedIcon {
+    winrt::weak_ref<Controls::ImageIcon> icon;
+    winrt::weak_ref<Media::ImageSource> original;
+    int64_t token;
+};
+thread_local std::vector<TintedIcon> g_tintedIconsForThread;
+
+std::wstring TintedIconUri(const std::wstring& path) {
+    COLORREF color = CrystalAccent();
+    WCHAR hex[8];
+    swprintf_s(hex, L"%02X%02X%02X", GetRValue(color), GetGValue(color),
+               GetBValue(color));
+
+    WCHAR base[MAX_PATH];
+    if (!GetEnvironmentVariable(L"LOCALAPPDATA", base, ARRAYSIZE(base))) {
+        return {};
+    }
+
+    std::filesystem::path source(path);
+    std::filesystem::path folder = std::filesystem::path(base) / L"CrystalOS" /
+                                   L"Symbole" / hex /
+                                   source.parent_path().filename();
+    std::filesystem::path target = folder / source.filename();
+
+    std::error_code error;
+    if (!std::filesystem::exists(target, error)) {
+        HANDLE file = CreateFile(path.c_str(), GENERIC_READ,
+                                 FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            return {};
+        }
+        std::string text(256 * 1024, '\0');
+        DWORD size = 0;
+        BOOL read = ReadFile(file, text.data(), text.size(), &size, nullptr);
+        CloseHandle(file);
+        if (!read || !size || size == text.size()) {
+            return {};
+        }
+        text.resize(size);
+
+        char accent[8];
+        sprintf_s(accent, "#%02X%02X%02X", GetRValue(color), GetGValue(color),
+                  GetBValue(color));
+        for (PCSTR blue :
+             {"#4CC2FF", "#60CDFF", "#7BD7F4", "#0078D4", "#1E9CF6", "#2496E9",
+              "#1FBCFF", "#99EBFF", "#3E73CE", "#0100FF"}) {
+            for (size_t i = 0; i + 7 <= text.size(); i++) {
+                if (_strnicmp(text.data() + i, blue, 7) == 0) {
+                    text.replace(i, 7, accent);
+                }
+            }
+        }
+
+        std::filesystem::create_directories(folder, error);
+        // Written under another name first, other windows may read it already.
+        std::filesystem::path part =
+            target.wstring() + L"." + std::to_wstring(GetCurrentThreadId());
+        file = CreateFile(part.c_str(), GENERIC_WRITE, 0, nullptr,
+                          CREATE_ALWAYS, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            return {};
+        }
+        DWORD written = 0;
+        BOOL ok = WriteFile(file, text.data(), text.size(), &written, nullptr) &&
+                  written == text.size();
+        CloseHandle(file);
+        if (!ok ||
+            !MoveFileEx(part.c_str(), target.c_str(),
+                        MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFile(part.c_str());
+            if (!std::filesystem::exists(target, error)) {
+                return {};
+            }
+        }
+    }
+
+    WCHAR url[2048];
+    DWORD length = ARRAYSIZE(url);
+    return SUCCEEDED(UrlCreateFromPath(target.c_str(), url, &length, 0))
+               ? std::wstring(url)
+               : std::wstring();
+}
+
+void TintIcon(Controls::ImageIcon const& icon) {
+    auto svg = icon.Source().try_as<Media::Imaging::SvgImageSource>();
+    auto uri = svg ? svg.UriSource() : nullptr;
+    if (!uri) {
+        return;
+    }
+
+    WCHAR path[MAX_PATH];
+    DWORD length = ARRAYSIZE(path);
+    if (FAILED(PathCreateFromUrl(uri.RawUri().c_str(), path, &length, 0)) ||
+        !StrStrI(path, L"\\FileExplorerExtensions\\Assets\\images\\") ||
+        StrStrI(path, L"contrast-high")) {
+        return;
+    }
+
+    std::wstring tinted = TintedIconUri(path);
+    if (tinted.empty()) {
+        return;
+    }
+
+    Media::Imaging::SvgImageSource source{
+        winrt::Windows::Foundation::Uri(tinted)};
+    source.RasterizePixelWidth(svg.RasterizePixelWidth());
+    source.RasterizePixelHeight(svg.RasterizePixelHeight());
+    for (auto& entry : g_tintedIconsForThread) {
+        if (entry.icon.get() == icon) {
+            entry.original = icon.Source();
+        }
+    }
+    // Keeps the original alive, for when the mod is switched off.
+    icon.Tag(icon.Source());
+    icon.Source(source);
+}
+
+void HandleIcon(FrameworkElement const& element) {
+    auto icon = element.try_as<Controls::ImageIcon>();
+    if (!icon) {
+        return;
+    }
+
+    std::erase_if(g_tintedIconsForThread,
+                  [](const TintedIcon& entry) { return !entry.icon.get(); });
+    for (const auto& entry : g_tintedIconsForThread) {
+        if (entry.icon.get() == icon) {
+            return;
+        }
+    }
+
+    // Windows sets another picture for example when the view changes.
+    int64_t token = icon.RegisterPropertyChangedCallback(
+        Controls::ImageIcon::SourceProperty(),
+        [](DependencyObject const& sender, DependencyProperty const&) {
+            try {
+                TintIcon(sender.as<Controls::ImageIcon>());
+            } catch (...) {
+                Wh_Log(L"Error %08X", winrt::to_hresult());
+            }
+        });
+    g_tintedIconsForThread.push_back({icon, nullptr, token});
+    TintIcon(icon);
+}
+
+void RestoreIconsForCurrentThread() {
+    for (const auto& entry : g_tintedIconsForThread) {
+        auto icon = entry.icon.get();
+        if (!icon) {
+            continue;
+        }
+        try {
+            icon.UnregisterPropertyChangedCallback(
+                Controls::ImageIcon::SourceProperty(), entry.token);
+            if (auto original = entry.original.get()) {
+                icon.Source(original);
+                icon.Tag(nullptr);
+            }
+        } catch (...) {
+            Wh_Log(L"Error %08X", winrt::to_hresult());
+        }
+    }
+    g_tintedIconsForThread.clear();
+}
+
 void ApplyCustomizations(ElementId elementId,
                          FrameworkElement element,
                          PCWSTR fallbackClassName) {
+    try {
+        HandleIcon(element);
+    } catch (...) {
+        Wh_Log(L"Error %08X", winrt::to_hresult());
+    }
+
     // Merge resource dictionary on first element add. Merging it earlier on
     // window creation doesn't work, perhaps merged dictionaries are reset
     // during initialization.
@@ -8645,6 +8828,8 @@ void UninitializeResourceVariables() {
 }
 
 void UninitializeForCurrentThread() {
+    RestoreIconsForCurrentThread();
+
     // Clear tracked images for this thread (revokers will automatically
     // unregister).
     if (auto& timer = g_trackedImagesForThread.retryTimer) {
@@ -10118,6 +10303,54 @@ bool PaintItemPart(HDC hdc,
     return true;
 }
 
+// The bar below a drive: a dark groove, filled in the accent color, or in red
+// when the drive is almost full.
+bool PaintProgressPart(HDC hdc,
+                       int iPartId,
+                       int iStateId,
+                       LPCRECT pRect,
+                       UINT dpi) {
+    bool groove = iPartId == PP_TRANSPARENTBAR || iPartId == PP_BAR;
+    if (!groove && iPartId != PP_FILL) {
+        return false;
+    }
+
+    bool full = iStateId == PBFS_ERROR;
+    int height = pRect->bottom - pRect->top;
+    if (height < 4 || pRect->right <= pRect->left) {
+        return false;
+    }
+
+    // Drawn for each height, so the ends stay round.
+    HDC bar = CreateThemePartBitmap(
+        height * 2, height, [&](ID2D1RenderTarget* renderTarget) {
+            winrt::com_ptr<ID2D1SolidColorBrush> brush;
+            renderTarget->CreateSolidColorBrush(
+                groove ? ThemePartColor(255, 38, 37, 38)
+                : full ? ThemePartColor(255, 229, 112, 92)
+                       : AccentPartColor(255),
+                brush.put());
+            if (!brush) {
+                return;
+            }
+
+            float thickness = std::min((float)height, 8.0f * dpi / 96.0f);
+            float top = (height - thickness) / 2;
+            renderTarget->FillRoundedRectangle(
+                D2D1::RoundedRect(
+                    D2D1::RectF(0, top, height * 2.0f, top + thickness),
+                    thickness / 2, thickness / 2),
+                brush.get());
+        });
+    if (!bar) {
+        return false;
+    }
+
+    AlphaBlendNineGrid(hdc, pRect, bar, height / 2, 0, height / 2, 0);
+    DeleteThemePartBitmap(bar);
+    return true;
+}
+
 using GetThemeClass_t = HRESULT(WINAPI*)(HTHEME hTheme,
                                          LPWSTR pszClassName,
                                          int cchClassName);
@@ -10138,7 +10371,7 @@ bool PaintThemeBackground(HTHEME hTheme,
         return false;
     }
 
-    enum class Part { ScrollBar, Header, PaneSeparator, List, Tree };
+    enum class Part { ScrollBar, Header, PaneSeparator, List, Tree, Progress };
     Part part;
     if (_wcsicmp(themeClass, L"ScrollBar") == 0) {
         part = Part::ScrollBar;
@@ -10150,6 +10383,8 @@ bool PaintThemeBackground(HTHEME hTheme,
         part = Part::List;
     } else if (_wcsicmp(themeClass, L"TreeView") == 0) {
         part = Part::Tree;
+    } else if (_wcsicmp(themeClass, L"Progress") == 0) {
+        part = Part::Progress;
     } else {
         return false;
     }
@@ -10187,6 +10422,9 @@ bool PaintThemeBackground(HTHEME hTheme,
         case Part::Tree:
             painted = PaintItemPart(hdc, part == Part::Tree, iPartId, iStateId,
                                     pRect, dpi);
+            break;
+        case Part::Progress:
+            painted = PaintProgressPart(hdc, iPartId, iStateId, pRect, dpi);
             break;
     }
 
@@ -10234,6 +10472,230 @@ HRESULT WINAPI DrawThemeBackgroundEx_Hook(HTHEME hTheme,
 
     return DrawThemeBackgroundEx_Original(hTheme, hdc, iPartId, iStateId, pRect,
                                           pOptions);
+}
+
+// StartAllBack points the theme functions in the import tables of comctl32,
+// shell32 and dui70 to its own ones and paints rows itself, so the hooks above
+// never see them. Its functions are therefore hooked as well.
+template <int N>
+struct ReplacedDrawThemeBackground {
+    static inline DrawThemeBackground_t Original;
+    static HRESULT WINAPI Hook(HTHEME hTheme,
+                               HDC hdc,
+                               int iPartId,
+                               int iStateId,
+                               LPCRECT pRect,
+                               LPCRECT pClipRect) {
+        return PaintThemeBackground(hTheme, hdc, iPartId, iStateId, pRect,
+                                    pClipRect)
+                   ? S_OK
+                   : Original(hTheme, hdc, iPartId, iStateId, pRect, pClipRect);
+    }
+};
+
+template <int N>
+struct ReplacedDrawThemeBackgroundEx {
+    static inline DrawThemeBackgroundEx_t Original;
+    static HRESULT WINAPI Hook(HTHEME hTheme,
+                               HDC hdc,
+                               int iPartId,
+                               int iStateId,
+                               LPCRECT pRect,
+                               const DTBGOPTS* pOptions) {
+        LPCRECT pClipRect = pOptions && (pOptions->dwFlags & DTBG_CLIPRECT)
+                                ? &pOptions->rcClip
+                                : nullptr;
+        return PaintThemeBackground(hTheme, hdc, iPartId, iStateId, pRect,
+                                    pClipRect)
+                   ? S_OK
+                   : Original(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
+    }
+};
+
+template <template <int> class Replaced, typename Function>
+bool HookReplacedFunction(Function target, std::vector<void*>& known) {
+    if (std::find(known.begin(), known.end(), (void*)target) != known.end()) {
+        return false;
+    }
+
+    bool hooked = false;
+    switch (known.size()) {
+        case 0:
+            hooked = WindhawkUtils::SetFunctionHook(target, Replaced<0>::Hook,
+                                                    &Replaced<0>::Original);
+            break;
+        case 1:
+            hooked = WindhawkUtils::SetFunctionHook(target, Replaced<1>::Hook,
+                                                    &Replaced<1>::Original);
+            break;
+        case 2:
+            hooked = WindhawkUtils::SetFunctionHook(target, Replaced<2>::Hook,
+                                                    &Replaced<2>::Original);
+            break;
+        case 3:
+            hooked = WindhawkUtils::SetFunctionHook(target, Replaced<3>::Hook,
+                                                    &Replaced<3>::Original);
+            break;
+    }
+    if (hooked) {
+        known.push_back((void*)target);
+    }
+    return hooked;
+}
+
+// Calls back with every import of uxtheme: the name, or nullptr and the ordinal,
+// and the current address. The names come from the file, because the ones in
+// memory may have been changed.
+template <typename Callback>
+void ForEachThemeImport(HMODULE module, Callback callback) {
+    WCHAR path[MAX_PATH];
+    if (!GetModuleFileName(module, path, ARRAYSIZE(path))) {
+        return;
+    }
+    // An own mapping. LoadLibraryEx can return the loaded module instead.
+    HANDLE fileHandle =
+        CreateFile(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                   nullptr, OPEN_EXISTING, 0, nullptr);
+    if (fileHandle == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    HANDLE mapping = CreateFileMapping(
+        fileHandle, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0,
+        nullptr);
+    CloseHandle(fileHandle);
+    if (!mapping) {
+        return;
+    }
+    const BYTE* file =
+        (const BYTE*)MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(mapping);
+    if (!file) {
+        return;
+    }
+
+    BYTE* live = (BYTE*)module;    auto headers = [](const BYTE* base) {
+        return (const IMAGE_NT_HEADERS*)(base +
+                                         ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    };
+    const IMAGE_NT_HEADERS* nt = headers(file);
+    // After an update the file can be another one than the loaded one.
+    if (nt->FileHeader.TimeDateStamp ==
+            headers(live)->FileHeader.TimeDateStamp &&
+        nt->OptionalHeader.SizeOfImage ==
+            headers(live)->OptionalHeader.SizeOfImage) {
+        auto walk = [&](DWORD library, DWORD names, DWORD addresses) {
+            if (!names || !addresses ||
+                !StrStrIA((PCSTR)(file + library), "uxtheme")) {
+                return;
+            }
+            auto name = (const IMAGE_THUNK_DATA*)(file + names);
+            auto address = (void**)(live + addresses);
+            for (; name->u1.AddressOfData; name++, address++) {
+                bool byOrdinal = IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal);
+                callback(byOrdinal
+                             ? nullptr
+                             : (PCSTR)((const IMAGE_IMPORT_BY_NAME*)(file +
+                                           name->u1.AddressOfData))
+                                   ->Name,
+                         byOrdinal ? (int)IMAGE_ORDINAL(name->u1.Ordinal) : 0,
+                         *address);
+            }
+        };
+
+        const auto& directories = nt->OptionalHeader.DataDirectory;
+        if (DWORD rva =
+                directories[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress) {
+            for (auto e = (const IMAGE_IMPORT_DESCRIPTOR*)(file + rva); e->Name;
+                 e++) {
+                walk(e->Name, e->OriginalFirstThunk, e->FirstThunk);
+            }
+        }
+        if (DWORD rva =
+                directories[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress) {
+            for (auto e = (const IMAGE_DELAYLOAD_DESCRIPTOR*)(file + rva);
+                 e->DllNameRVA; e++) {
+                walk(e->DllNameRVA, e->ImportNameTableRVA,
+                     e->ImportAddressTableRVA);
+            }
+        }
+    }
+
+    UnmapViewOfFile(file);
+}
+
+void HookStartAllBackIfNeeded() {
+    static std::mutex mutex;
+    static std::vector<void*> plain;
+    static std::vector<void*> extended;
+    static bool done;
+
+    std::lock_guard guard(mutex);
+    if (done) {
+        return;
+    }
+
+    HMODULE startAllBack = GetModuleHandle(L"StartAllBackX64.dll");
+    if (!startAllBack) {
+        return;
+    }
+
+    auto own = [startAllBack](void* address) {
+        HMODULE module;
+        return address &&
+               GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                 (PCWSTR)address, &module) &&
+               module == startAllBack;
+    };
+
+    bool hooked = false;
+    HMODULE modules[2048];
+    DWORD size = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules),
+                               &size)) {
+        return;
+    }
+    size_t count = std::min<size_t>(size / sizeof(HMODULE), ARRAYSIZE(modules));
+    for (size_t i = 0; i < count; i++) {
+        WCHAR path[MAX_PATH];
+        if (!GetModuleFileName(modules[i], path, ARRAYSIZE(path))) {
+            continue;
+        }
+        PCWSTR name = PathFindFileName(path);
+        bool wanted = false;
+        // There can be two versions of comctl32.
+        for (PCWSTR user : {L"comctl32.dll", L"shell32.dll", L"dui70.dll",
+                            L"explorerframe.dll"}) {
+            wanted |= _wcsicmp(name, user) == 0;
+        }
+        if (!wanted) {
+            continue;
+        }
+
+        ForEachThemeImport(
+            modules[i], [&](PCSTR function, int ordinal, void* address) {
+                // DrawThemeBackgroundEx is exported as number 47 and mostly
+                // imported by it.
+                if (function && strcmp(function, "DrawThemeBackground") == 0) {
+                    hooked |=
+                        own(address) &&
+                        HookReplacedFunction<ReplacedDrawThemeBackground>(
+                            (DrawThemeBackground_t)address, plain);
+                } else if (function
+                               ? strcmp(function, "DrawThemeBackgroundEx") == 0
+                               : ordinal == 47) {
+                    hooked |=
+                        own(address) &&
+                        HookReplacedFunction<ReplacedDrawThemeBackgroundEx>(
+                            (DrawThemeBackgroundEx_t)address, extended);
+                }
+            });
+    }
+    if (hooked) {
+        done = true;
+        Wh_ApplyHookOperations();
+        Wh_Log(L"StartAllBack: %zu, %zu", plain.size(), extended.size());
+    }
 }
 
 using Element_PaintBorder_t = void(WINAPI*)(void* pThis,
@@ -10382,6 +10844,24 @@ void ApplyBackgroundTranslucentEffect(
                                    &backdropType, sizeof(backdropType));
 
     SetAccentBlurBehind(hWnd, effect == BackgroundTranslucentEffect::kBlur);
+
+    // A fine line in the accent color around the window.
+    bool styled = effect != BackgroundTranslucentEffect::kDefault;
+    COLORREF accent = CrystalAccent();
+    auto soft = [&](BYTE value) {
+        int back = IsLightMode() ? 247 : 12;
+        return (BYTE)((value * 45 + back * 55) / 100);
+    };
+    COLORREF border = styled ? RGB(soft(GetRValue(accent)),
+                                   soft(GetGValue(accent)),
+                                   soft(GetBValue(accent)))
+                             : DWMWA_COLOR_DEFAULT;
+    DwmSetWindowAttribute_Original(hWnd, DWMWA_BORDER_COLOR, &border,
+                                   sizeof(border));
+    DWM_WINDOW_CORNER_PREFERENCE corners =
+        styled ? DWMWCP_ROUND : DWMWCP_DEFAULT;
+    DwmSetWindowAttribute_Original(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                   &corners, sizeof(corners));
 }
 
 void TriggerWindowCompositionUpdate(HWND hWnd) {
@@ -10405,6 +10885,7 @@ void OnWindowCreated(HWND hWnd, PCSTR funcName) {
                (DWORD)(ULONG_PTR)hWnd, funcName);
 
         if (windowType == TargetWindowType::FileExplorer) {
+            HookStartAllBackIfNeeded();
             ApplyBackgroundTranslucentEffect(hWnd);
         }
 
@@ -10745,6 +11226,236 @@ void LoadThemeSettings() {
               : BackgroundTranslucentEffect::kDefault;
 }
 
+// Some icons are fixed in the Explorer: the known folders on the left and the
+// folders with a preview of their content. They all come from imageres.dll, so
+// the own icons are handed out instead, as long as "Symbole im Crystal-OS-Stil"
+// is switched on in the window "Crystal OS".
+const struct {
+    int id;
+    PCWSTR file;
+} kIconFiles[] = {
+    {3, L"..\\Ordner.ico"},   {4, L"..\\Ordner.ico"},
+    {162, L"..\\Ordner.ico"}, {5, L"Ordner-hinten.ico"},
+    {6, L"Ordner-vorn.ico"},  {25, L"Netzwerk.ico"},
+    {108, L"Musik.ico"},      {112, L"Dokumente.ico"},
+    {113, L"Bilder.ico"},     {183, L"Desktop.ico"},
+    {184, L"Downloads.ico"},  {189, L"Videos.ico"},
+};
+
+// Returns an empty string if the icon stays as it is.
+std::wstring CrystalIconFile(int id) {
+    PCWSTR name = nullptr;
+    for (const auto& icon : kIconFiles) {
+        if (icon.id == id) {
+            name = icon.file;
+            break;
+        }
+    }
+
+    if (!name) {
+        return {};
+    }
+
+    WCHAR path[MAX_PATH];
+    DWORD size = sizeof(path);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE,
+                     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer"
+                     L"\\Shell Icons",
+                     L"8", RRF_RT_REG_SZ, nullptr, path, &size) !=
+        ERROR_SUCCESS) {
+        return {};
+    }
+
+    std::wstring_view own = path;
+    constexpr std::wstring_view kEnd = L"\\Symbole\\Festplatte.ico,0";
+    if (!own.ends_with(kEnd)) {
+        return {};
+    }
+
+    own.remove_suffix(kEnd.size());
+    std::wstring file(own);
+    file += L"\\Symbole\\";
+    file += name;
+    WCHAR full[MAX_PATH];
+    DWORD length = GetFullPathNameW(file.c_str(), ARRAYSIZE(full), full, nullptr);
+    if (!length || length >= ARRAYSIZE(full) ||
+        GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) {
+        return {};
+    }
+
+    return full;
+}
+
+bool IsImageResPath(std::wstring_view path) {
+    size_t slash = path.find_last_of(L'\\');
+    if (slash != path.npos) {
+        path.remove_prefix(slash + 1);
+    }
+
+    return path.size() >= 12 &&
+           _wcsnicmp(path.data(), L"imageres.dll", 12) == 0;
+}
+
+using PrivateExtractIconsW_t = decltype(&PrivateExtractIconsW);
+PrivateExtractIconsW_t PrivateExtractIconsW_Original;
+UINT WINAPI PrivateExtractIconsW_Hook(LPCWSTR szFileName,
+                                      int nIconIndex,
+                                      int cxIcon,
+                                      int cyIcon,
+                                      HICON* phicon,
+                                      UINT* piconid,
+                                      UINT nIcons,
+                                      UINT flags) {
+    if (szFileName && phicon && nIconIndex < 0 && IsImageResPath(szFileName)) {
+        std::wstring file = CrystalIconFile(-nIconIndex);
+        if (!file.empty()) {
+            UINT count = PrivateExtractIconsW_Original(
+                file.c_str(), 0, cxIcon, cyIcon, phicon, piconid, nIcons,
+                flags);
+            if (count && count != UINT_MAX) {
+                return count;
+            }
+        }
+    }
+
+    return PrivateExtractIconsW_Original(szFileName, nIconIndex, cxIcon, cyIcon,
+                                         phicon, piconid, nIcons, flags);
+}
+
+// The two halves of a folder with a preview are read by Windows directly from
+// the resources of imageres.dll. For them the content of the own icon files is
+// handed out in the same form: a directory (RT_GROUP_ICON) and its pictures.
+struct IconResource {
+    std::vector<BYTE> data;
+};
+
+constexpr WORD kIconResourceFirst = 0x7E00;
+constexpr int kIconResourcePart = 32;
+// Entry 0 of each part is the directory, the pictures follow.
+[[clang::no_destroy]] IconResource g_iconResources[2 * kIconResourcePart];
+std::once_flag g_iconResourcesOnce[2];
+
+void LoadIconResources(int part) {
+    std::wstring file = CrystalIconFile(part ? 6 : 5);
+    std::ifstream stream(std::filesystem::path(file), std::ios::binary);
+    std::vector<BYTE> ico((std::istreambuf_iterator<char>(stream)),
+                          std::istreambuf_iterator<char>());
+    if (ico.size() < 6) {
+        return;
+    }
+
+    WORD count;
+    memcpy(&count, &ico[4], sizeof(count));
+    if (!count || count >= kIconResourcePart || ico.size() < 6 + 16u * count) {
+        return;
+    }
+
+    IconResource* target = &g_iconResources[part * kIconResourcePart];
+    std::vector<BYTE> directory(ico.begin(), ico.begin() + 6);
+    directory[4] = 1;
+    directory[5] = 0;
+    for (WORD i = 0; i < count; i++) {
+        const BYTE* entry = &ico[6 + 16 * i];
+        if (entry[0]) {
+            // Windows takes the first picture and expects the one with 256
+            // pixels, whose width is written as 0.
+            continue;
+        }
+
+        DWORD size;
+        DWORD offset;
+        memcpy(&size, entry + 8, sizeof(size));
+        memcpy(&offset, entry + 12, sizeof(offset));
+        if (offset > ico.size() || size > ico.size() - offset) {
+            return;
+        }
+
+        target[1 + i].data.assign(ico.begin() + offset,
+                                  ico.begin() + offset + size);
+        WORD id = kIconResourceFirst + part * kIconResourcePart + 1 + i;
+        directory.insert(directory.end(), entry, entry + 12);
+        directory.insert(directory.end(), (BYTE*)&id, (BYTE*)&id + 2);
+    }
+
+    target[0].data = std::move(directory);
+}
+
+IconResource* OwnIconResource(HRSRC info) {
+    auto* resource = (IconResource*)info;
+    return resource >= std::begin(g_iconResources) &&
+                   resource < std::end(g_iconResources)
+               ? resource
+               : nullptr;
+}
+
+IconResource* FindIconResource(HMODULE module, LPCWSTR type, LPCWSTR name) {
+    if (!IS_INTRESOURCE(type) || !IS_INTRESOURCE(name)) {
+        return nullptr;
+    }
+
+    int id = (int)(ULONG_PTR)name;
+    bool group = type == RT_GROUP_ICON && (id == 5 || id == 6);
+    bool picture = type == RT_ICON && id > kIconResourceFirst &&
+                   id < kIconResourceFirst + 2 * kIconResourcePart;
+    if (!group && !picture) {
+        return nullptr;
+    }
+
+    WCHAR path[MAX_PATH];
+    void* base = (void*)((ULONG_PTR)module & ~(ULONG_PTR)3);
+    if (!K32GetMappedFileNameW(GetCurrentProcess(), base, path,
+                               ARRAYSIZE(path)) ||
+        !IsImageResPath(path)) {
+        return nullptr;
+    }
+
+    if (picture) {
+        IconResource* resource = &g_iconResources[id - kIconResourceFirst];
+        return resource->data.empty() ? nullptr : resource;
+    }
+
+    if (CrystalIconFile(id).empty()) {
+        return nullptr;
+    }
+
+    int part = id - 5;
+    std::call_once(g_iconResourcesOnce[part], LoadIconResources, part);
+    IconResource* resource = &g_iconResources[part * kIconResourcePart];
+    return resource->data.empty() ? nullptr : resource;
+}
+
+using FindResourceExW_t = decltype(&FindResourceExW);
+FindResourceExW_t FindResourceExW_Original;
+HRSRC WINAPI FindResourceExW_Hook(HMODULE hModule,
+                                  LPCWSTR lpType,
+                                  LPCWSTR lpName,
+                                  WORD wLanguage) {
+    if (IconResource* own = FindIconResource(hModule, lpType, lpName)) {
+        return (HRSRC)own;
+    }
+
+    return FindResourceExW_Original(hModule, lpType, lpName, wLanguage);
+}
+
+using LoadResource_t = decltype(&LoadResource);
+LoadResource_t LoadResource_Original;
+HGLOBAL WINAPI LoadResource_Hook(HMODULE hModule, HRSRC hResInfo) {
+    if (IconResource* own = OwnIconResource(hResInfo)) {
+        return (HGLOBAL)own->data.data();
+    }
+
+    return LoadResource_Original(hModule, hResInfo);
+}
+
+using SizeofResource_t = decltype(&SizeofResource);
+SizeofResource_t SizeofResource_Original;
+DWORD WINAPI SizeofResource_Hook(HMODULE hModule, HRSRC hResInfo) {
+    if (IconResource* own = OwnIconResource(hResInfo)) {
+        return (DWORD)own->data.size();
+    }
+
+    return SizeofResource_Original(hModule, hResInfo);
+}
 BOOL Wh_ModInit() {
     Wh_Log(L">");
 
@@ -10761,6 +11472,24 @@ BOOL Wh_ModInit() {
     WindhawkUtils::SetFunctionHook(DwmExtendFrameIntoClientArea,
                                    DwmExtendFrameIntoClientArea_Hook,
                                    &DwmExtendFrameIntoClientArea_Original);
+
+    WindhawkUtils::SetFunctionHook(PrivateExtractIconsW,
+                                   PrivateExtractIconsW_Hook,
+                                   &PrivateExtractIconsW_Original);
+
+    if (HMODULE base = GetModuleHandle(L"kernelbase.dll")) {
+        auto find = (FindResourceExW_t)GetProcAddress(base, "FindResourceExW");
+        auto load = (LoadResource_t)GetProcAddress(base, "LoadResource");
+        auto size = (SizeofResource_t)GetProcAddress(base, "SizeofResource");
+        if (find && load && size) {
+            WindhawkUtils::SetFunctionHook(load, LoadResource_Hook,
+                                           &LoadResource_Original);
+            WindhawkUtils::SetFunctionHook(size, SizeofResource_Hook,
+                                           &SizeofResource_Original);
+            WindhawkUtils::SetFunctionHook(find, FindResourceExW_Hook,
+                                           &FindResourceExW_Original);
+        }
+    }
 
     InitTextAlphaLuts();
     CreateAlphaBrush();
@@ -10855,6 +11584,8 @@ BOOL Wh_ModInit() {
 
 void Wh_ModAfterInit() {
     Wh_Log(L">");
+
+    HookStartAllBackIfNeeded();
 
     auto hTargetWnds = GetTargetWnds();
     for (auto hTargetWnd : hTargetWnds) {

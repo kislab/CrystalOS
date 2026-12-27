@@ -40,6 +40,8 @@ Set-Item -LiteralPath $menu -Value ''
 # StartAllBack replaces taskbar and start menu, so its own settings are used instead of further mods.
 $startAllBack="$Root\Software\StartIsBack"
 Set-Value $startAllBack 'TaskbarTranslucentEffect' 1
+# Keep the window of Windows 11 with its tabs. StartAllBack would put the old ribbon there, which the own Explorer look does not fit.
+Set-Value $startAllBack 'FrameStyle' 0
 foreach($part in @('Taskbar',0x59),@('StartMenu',0xB3)){
     Set-Value $startAllBack ($part[0]+'Color') 0x0E0C0C
     Set-Value $startAllBack ($part[0]+'Alpha') $part[1]

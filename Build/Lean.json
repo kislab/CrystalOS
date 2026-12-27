@@ -28,6 +28,6 @@
   "User":[{"Key":"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize","Name":"EnableTransparency","Value":0,"Normal":1}]},
  {"Id":"Hibernate","Title":"Ruhezustand und Schnellstart aus","Note":"Gibt mehrere GB frei, der PC startet etwas langsamer","Default":false,
   "Hibernate":true},
- {"Id":"Restart","Title":"Updates starten nie ungefragt neu","Note":"Du entscheidest, wann der PC neu startet","Default":true,"Roll":true,
+ {"Id":"Restart","Title":"Kein ungefragter Neustart","Note":"Du entscheidest, wann der PC neu startet","Default":true,"Roll":true,
   "Machine":[{"Key":"SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU","Name":"NoAutoRebootWithLoggedOnUsers","Value":1},{"Key":"SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings","Name":"RestartNotificationsAllowed2","Value":1},{"Key":"SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings","Name":"SmartActiveHoursState","Value":0},{"Key":"SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings","Name":"ActiveHoursStart","Value":7},{"Key":"SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings","Name":"ActiveHoursEnd","Value":1}]}
 ]

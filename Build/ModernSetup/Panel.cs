@@ -153,16 +153,28 @@ namespace DarkCrystal {
     sealed class Panel : Form {
         static readonly string[] names={"Gold","Kupfer","Silber","Eisblau","Smaragd","Rubin"};
         static readonly Color[] colours={Color.FromArgb(0xC9,0x9A,0x58),Color.FromArgb(0xC0,0x74,0x4E),Color.FromArgb(0x9C,0xA3,0xAD),Color.FromArgb(0x5E,0x9C,0xC4),Color.FromArgb(0x4E,0xA0,0x7C),Color.FromArgb(0xB8,0x4F,0x5B)};
-        readonly bool preview;readonly string capture;readonly List<string> schemes;int first=0,hover=-1,frame=0;string scheme;int accent;bool animated,sound,own,saver,klang;int explorer=0;int page=0;List<Lean> lean=new List<Lean>();readonly HashSet<string> active=new HashSet<string>();bool busy=false;string leanError=null;List<StartItem> starts=new List<StartItem>();int firstStart=0;
-        float zoom;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=8,Down=26; // room for the page names
+        readonly bool preview;readonly string capture;readonly List<string> schemes;string updateShown="";int first=0,hover=-1,frame=0;string scheme;int accent;bool animated,sound,own,saver,klang,symbols;int explorer=0;int page=0;List<Lean> lean=new List<Lean>();readonly HashSet<string> active=new HashSet<string>();bool busy=false;string leanError=null;List<StartItem> starts=new List<StartItem>();int firstStart=0;
+        float zoom;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=10,Starts=18; // pointers and programs that fit on a page
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);}
-        static readonly string[] keys={"VolumeRing","Search","","ShotNames"},tileKeys={"Widget","Music","Drives"};
-        static readonly string[] titles={"Lautstärke als goldener Ring","Schnellsuche mit Alt + Leertaste","Bildschirmschoner nach 10 Minuten","Screenshots bekommen das Datum als Namen","Screenshots öffnen","Treiber prüfen","PC auffrischen …","Doppelte Dateien finden …"};
-        static readonly string[] notes={"Ersetzt die Leiste von Windows bei den Lautstärke-Tasten","Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Der Ring mit Uhrzeit, wandert langsam über den Bildschirm","Windows + Druck speichert in deinen Ordner „Screenshots“","Zeigt den Ordner mit deinen Bildern","Zeigt Geräte, die nicht richtig laufen","Leert Zwischenspeicher und Papierkorb, fragt vorher","Gleicher Inhalt, Kopien kommen in den Papierkorb"};
-        static readonly string[] moreKeys={"Clip","Mixer","DiskWatch","CamSign","NetWatch","UsbSign"};
-        static readonly string[] moreTitles={"Zwischenablage mit Windows + V","Strg + Lautstärke-Taste für ein Programm","Warnung vor kaputten Festplatten","Zeichen bei Kamera und Mikrofon","Meldung, wenn das Internet ausfällt","USB-Stick: Meldung und Auswerfen","Lautstärke-Mischer …","Festplatten prüfen","Programme deinstallieren …","Schriftart für Windows …","Internet-Tempo messen …","Dateien sicher löschen …"};
-        static readonly string[] moreNotes={"Texte, Bilder und Dateien im Crystal-OS-Stil","Regelt nur das Programm im Vordergrund","Prüft zweimal am Tag, meldet sich nur bei Problemen","Oben am Bildschirm steht, wer gerade zugreift","Auch bei getrenntem WLAN, und wenn es wieder geht","Sagt, wenn alles geschrieben ist, ein Klick wirft aus","Ein Ring für jedes Programm mit Ton","Zeigt, was sie über ihren Zustand melden","Sucht danach nach Überbleibseln","Eine andere Schrift in Fenstern und Menüs","Herunterladen, Hochladen und Antwortzeit","Überschreibt den Inhalt, dann ist er endgültig weg"};
+        static readonly string[] pages={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlank"},heads={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlankes Windows"};
+        static readonly string[] hints={"Farbe, Hintergrund und Mauszeiger","Läuft im Hintergrund und ist immer bereit","Ein Klick öffnet das Werkzeug","Auf dem Desktop ziehen zum Verschieben, Ecke unten rechts für die Größe","Diese Programme starten mit Windows","Spart Arbeitsspeicher und Strom, jederzeit umkehrbar"};
+        static readonly string[] tileKeys={"Widget","Music","Drives"};
+        // Name in the registry, title, explanation while the mouse is on it. "*" marks the ones that are kept elsewhere.
+        static readonly string[] functions={
+            "StartMenu|Crystal-OS-Startmenü|Mit Kacheln und Suche. Aus: Es öffnet sich wieder das bisherige Startmenü","CopyBar|Kopier-Leiste|Schmale goldene Leiste beim Kopieren und Verschieben. Aus: Fenster von Windows",
+            "Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
+            "VolumeRing|Lautstärke-Ring|Ersetzt die Leiste von Windows bei den Lautstärke-Tasten","Mixer|Lautstärke je Programm|Strg + Lautstärke-Taste regelt nur das Programm im Vordergrund",
+            "ShotNames|Screenshots mit Datum|Windows + Druck speichert in deinen Ordner „Screenshots“","*Saver|Bildschirmschoner|Nach 10 Minuten: der Ring mit Uhrzeit",
+            "CamSign|Kamera- und Mikrofon-Hinweis|Oben am Bildschirm steht, wer gerade zugreift","NetWatch|Internet-Hinweis|Meldet, wenn das Internet ausfällt und wieder geht",
+            "UsbSign|USB-Hinweis|Sagt, wenn alles geschrieben ist, ein Klick wirft den Stick aus","DiskWatch|Festplatten-Wächter|Prüft zweimal am Tag und meldet sich nur bei Problemen",
+            "*Sound|Startton|Der Klang beim Anmelden","*Klang|Eigene Systemklänge|Meldungen und Fehler klingen nach Crystal OS"};
+        static readonly string[] tools={
+            "Lautstärke-Mischer|Ein Ring für jedes Programm mit Ton","Internet-Tempo messen|Herunterladen, Hochladen und Antwortzeit",
+            "Festplatten prüfen|Zeigt, was sie über ihren Zustand melden","Treiber prüfen|Zeigt Geräte, die nicht richtig laufen",
+            "PC auffrischen|Leert Zwischenspeicher und Papierkorb, fragt vorher","Doppelte Dateien finden|Gleicher Inhalt, Kopien kommen in den Papierkorb",
+            "Programme deinstallieren|Sucht danach nach Überbleibseln","Dateien sicher löschen|Überschreibt den Inhalt, dann ist er endgültig weg",
+            "Schriftart für Windows|Eine andere Schrift in Fenstern und Menüs","Screenshots öffnen|Zeigt den Ordner mit deinen Bildern"};
         public Panel(string capture):this(capture,0){}
         public Panel(string capture,int start){page=start;lean=Lean.Read();
             this.capture=capture;preview=capture!=null;Text="Crystal OS";BackColor=Look.Back;DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;KeyPreview=true;
@@ -170,9 +182,10 @@ namespace DarkCrystal {
             ClientSize=new Size((int)(860*zoom),(int)(580*zoom));StartPosition=FormStartPosition.CenterScreen;
             try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch(ArgumentException){}
             schemes=Desk.Schemes();if(schemes.Count==0&&preview)schemes.AddRange("Aero Dark|DarkCrystal|DarkElegant|Glass|Material|Neon|Onyx|Volta".Split('|'));Load();
-            timer.Interval=50;timer.Tick+=delegate{frame++;if(this.capture!=null&&frame==12){using(var b=new Bitmap(ClientSize.Width,ClientSize.Height)){DrawToBitmap(b,new Rectangle(Point.Empty,b.Size));b.Save(this.capture,ImageFormat.Png);}Close();return;}if(frame%10==0&&Updates.Now!=Updates.State.Current)Invalidate();if(page<2)Invalidate(Rectangle.Round(new RectangleF(20*zoom,(56+Down)*zoom,300*zoom,290*zoom)));};timer.Start();if(!preview)Updates.Look1();
+            timer.Interval=50;timer.Tick+=delegate{frame++;if(this.capture!=null&&frame==12){using(var b=new Bitmap(ClientSize.Width,ClientSize.Height)){DrawToBitmap(b,new Rectangle(Point.Empty,b.Size));b.Save(this.capture,ImageFormat.Png);}Close();return;}if(frame%10==0&&(Updates.Now!=Updates.State.Current||updateShown!=Updates.Text))Invalidate();Invalidate(Rectangle.Round(new RectangleF(30*zoom,14*zoom,120*zoom,110*zoom)));};timer.Start();if(!preview)Updates.Look1();
         }
-        new void Load(){scheme=Desk.Scheme;accent=Desk.Accent;own=Desk.OwnPicture;animated=Desk.Get("Animated",1)==1;sound=Desk.Get("Sound",1)==1;saver=preview||Saver.On;klang=preview||Sounds.On(Registry.CurrentUser);explorer=preview?1:ExplorerStyle.State();ReadLean();if(page==3)starts=preview?SampleStarts():StartItem.Read();firstStart=Math.Max(0,Math.Min(firstStart,starts.Count-14));if(preview){scheme="DarkCrystal";accent=colours[0].ToArgb()&0xFFFFFF;own=true;}first=Math.Max(0,Math.Min(schemes.IndexOf(scheme)-2,schemes.Count-Rows));Invalidate();}
+        new void Load(){scheme=Desk.Scheme;accent=Desk.Accent;own=Desk.OwnPicture;animated=Desk.Get("Animated",1)==1;sound=Desk.Get("Sound",1)==1;saver=preview||Saver.On;klang=preview||Sounds.On(Registry.CurrentUser);explorer=preview?1:ExplorerStyle.State();symbols=preview||Symbols.On();ReadLean();if(page==4)starts=preview?SampleStarts():StartItem.Read();firstStart=Math.Max(0,Math.Min(firstStart,starts.Count-Starts));if(preview){scheme="DarkCrystal";accent=colours[0].ToArgb()&0xFFFFFF;own=true;}first=Fit(schemes.IndexOf(scheme)-4);Invalidate();}
+        int Fit(int from){return Math.Max(0,Math.Min((from+1)/2*2,(schemes.Count-Rows+1)/2*2));}
         void ReadLean(){active.Clear();foreach(var i in lean)if(preview?i.Default:i.On)active.Add(i.Id);}
         static List<StartItem> SampleStarts(){
             var list=new List<StartItem>();foreach(string s in "Crystal OS|Startton, leuchtender Ring, Widget, Suche und Lautstärke|1,Discord|Discord Inc.|0,EA App|Electronic Arts, für alle Benutzer|0,Epic Games Launcher|Epic Games, Inc.|0,Logitech G HUB|Logitech, Inc., für alle Benutzer|1,Microsoft Edge|Microsoft Corporation|0,Steam|Valve Corporation|0,Windhawk|Ramen Software, für alle Benutzer|1".Replace(", ","; ").Split(',')){var p=s.Replace("; ",", ").Split('|');list.Add(new StartItem{Title=p[0],Note=p[1],On=p[2]=="1"});}return list;
@@ -185,36 +198,53 @@ namespace DarkCrystal {
                 try{BeginInvoke(new Action(delegate{busy=false;leanError=error;Desk.Refresh();Load();}));}catch(InvalidOperationException){}
             });
         }
-        // Every clickable place: 0-5 colours, 10-13 switches, 20-27 functions, 30-35 and 84-89 page "Mehr", 40-45 pages, 80-83 widgets, 90-92 their place, 93-98 values of the first one, 50-52 all savings, 53 Windows settings, 60-79 savings, 100+ pointers, 1000+ autostart
+        // Every clickable place: 0-5 colours, 10-12 background, 13 back to gold, 15 Explorer, 40-45 pages, 46 update, 50-52 all savings, 53 Windows settings,
+        // 60-79 savings, 80-83 widgets, 90-92 their place, 93-98 values of the first one, 100+ pointers, 200+ functions, 300+ tools, 1000+ autostart
+        const float X0=212,Half=300;
+        static RectangleF Cell(int i,float top,float height,float step){return new RectangleF(X0+i%2*(Half+16),top+i/2*step,Half,height);}
         RectangleF Place(int id){
-            if(id==46)return new RectangleF(684,20,140,34);
-            if(id>=40&&id<46)return new RectangleF(id==40?48:id==41?152:id==42?264:id==43?382:id==44?482:572,20,id==40?92:id==44?80:100,34);
-            if(id>=30&&id<36)return new RectangleF(48,140+(id-30)*62,376,52);if(id>=84&&id<90)return new RectangleF(444,140+(id-84)*62,376,52);
-            if(id>=93&&id<99)return new RectangleF(48+(id-93)*128,328,120,34);if(id==83)return new RectangleF(48,392,300,34);
-            if(id>=90&&id<93)return new RectangleF(600,112+(id-90)*57,212,34);
-            if(id>=80&&id<83)return new RectangleF(48,112+(id-80)*57,540,52);
-            if(id==53)return new RectangleF(48,524,300,34);if(id>=1000)return Place(60+id-1000-firstStart);
-            if(id>=50&&id<53)return new RectangleF(48+(id-50)*150,524,140,34);
-            if(id>=60&&id<80)return new RectangleF(48+(id-60)/7*396,112+(id-60)%7*57,376,52);
-            if(id>=20&&id<28)return new RectangleF(360,(id<24?76:112)+(id-20)*54,460,50);
-            if(id<6)return new RectangleF(360+id*76,78,64,72);
-            if(id==10)return new RectangleF(360,212,460,34);if(id==11)return new RectangleF(360,248,460,34);if(id>=12&&id<16)return new RectangleF(48,id==15?392:id==12?424:id==14?456:488,250,32);
-            return new RectangleF(360,336+(id-100-first)*26,460,26);
+            if(id<6)return new RectangleF(X0+id*60,112,50,50);
+            if(id>=10&&id<13)return new RectangleF(X0+(id-10)*208,206,200,40);
+            if(id==15||id==16)return Cell(id-15,446,42,0);if(id==13)return new RectangleF(X0,498,616,34);
+            if(id>=40&&id<46)return new RectangleF(12,150+(id-40)*46,156,40);if(id==46)return new RectangleF(12,532,156,34);
+            if(id>=50&&id<53)return new RectangleF(X0+(id-50)*208,484,200,40);if(id==53)return new RectangleF(X0,532,300,28);
+            if(id>=60&&id<80)return Cell(id-60,96,44,52);
+            if(id>=80&&id<83)return new RectangleF(X0,96+(id-80)*60,400,52);if(id==83)return new RectangleF(X0,416,300,40);
+            if(id>=90&&id<93)return new RectangleF(X0+416,96+(id-90)*60+7,200,38);if(id>=93&&id<99)return new RectangleF(X0+(id-93)%3*208,314+(id-93)/3*46,200,38);
+            if(id>=1000)return Cell(id-1000-firstStart,96,40,47);
+            if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,92,54,63);
+            return Cell(id-100-first,294,28,28);
         }
-        int At(Point p){
-            float x=p.X/zoom,y=p.Y/zoom;foreach(int id in new[]{40,41,42,43,44,45})if(Place(id).Contains(x,y))return id;if((Updates.Now==Updates.State.Ready||Updates.Now==Updates.State.Failed)&&Place(46).Contains(x,y))return 46;if(page<2)y-=Down;
-            if(page==5){for(int id=30;id<90;id++)if((id<36||id>83)&&Place(id).Contains(x,y))return id;return -1;}
-            if(page==4){for(int id=80;id<99;id++)if((id<84||id>89)&&Place(id).Contains(x,y))return id;return -1;}
-            if(page==3){for(int i=firstStart;i<Math.Min(starts.Count,firstStart+14);i++)if(Place(1000+i).Contains(x,y))return 1000+i;return Place(53).Contains(x,y)?53:-1;}
-            if(page==2){for(int id=60;id<60+lean.Count;id++)if(Place(id).Contains(x,y))return id;foreach(int id in new[]{50,51,52})if(Place(id).Contains(x,y))return id;return -1;}
-            foreach(int id in new[]{12,13,14,15})if(Place(id).Contains(x,y))return id;
-            if(page==1){for(int id=20;id<28;id++)if(Place(id).Contains(x,y))return id;return -1;}
-            foreach(int id in new[]{0,1,2,3,4,5,10,11})if(Place(id).Contains(x,y))return id;
-            for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++)if(Place(100+i).Contains(x,y))return 100+i;return -1;
+        IEnumerable<int> Ids(){
+            for(int id=40;id<46;id++)yield return id;if(Updates.Now==Updates.State.Ready||Updates.Now==Updates.State.Failed)yield return 46;
+            if(page==0){for(int id=0;id<6;id++)yield return id;for(int id=10;id<14;id++)yield return id;yield return 15;yield return 16;for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++)yield return 100+i;}
+            if(page==1)for(int i=0;i<functions.Length;i++)yield return 200+i;
+            if(page==2)for(int i=0;i<tools.Length;i++)yield return 300+i;
+            if(page==3){for(int id=80;id<84;id++)yield return id;for(int id=90;id<99;id++)yield return id;}
+            if(page==4){for(int i=firstStart;i<Math.Min(starts.Count,firstStart+Starts);i++)yield return 1000+i;yield return 53;}
+            if(page==5){for(int i=0;i<lean.Count;i++)yield return 60+i;for(int id=50;id<53;id++)yield return id;}
+        }
+        int At(Point p){foreach(int id in Ids())if(Place(id).Contains(p.X/zoom,p.Y/zoom))return id;return -1;}
+        bool On(int id){
+            if(preview&&id>=200&&id<300)return id!=207;
+            if(id>=200&&id<300){string key=functions[id-200].Split('|')[0];return key=="*Saver"?saver:key=="*Sound"?sound:key=="*Klang"?klang:Desk.Get(key,1)==1;}
+            return false;
+        }
+        // One line at the bottom instead of a small text under every entry.
+        string Hint(){
+            if(busy)return "Wird umgestellt …";if(leanError!=null)return leanError;int h=hover;
+            if(h>=200&&h<300)return functions[h-200].StartsWith("Search|")&&Desk.Get("SearchBlocked",0)==1&&!preview?"Alt + Leertaste gehört gerade einem anderen Programm":functions[h-200].Split('|')[2];
+            if(h>=300&&h<400)return tools[h-300].Split('|')[1];if(h>=1000&&h-1000<starts.Count)return starts[h-1000].Note;if(h>=60&&h-60<lean.Count)return lean[h-60].Note;
+            if(h>=100&&h-100<schemes.Count)return "Mauszeiger „"+Pointers.Show(schemes[h-100])+"“ verwenden";if(h>=0&&h<6)return "Akzentfarbe "+names[h];
+            switch(h){case 10:return "Der Ring leuchtet, das Licht wandert";case 11:return "Dasselbe Bild ohne Bewegung";case 12:return "Ein Bild von deinem PC";case 13:return "Farbe, Hintergrund, Zeiger und Klänge wie am Anfang";case 15:return explorer<0?"Dafür fehlt Windhawk":"Fenster des Explorers in Schwarz und Gold";case 16:return "Laufwerke, Ordner und Papierkorb. Der Explorer startet dabei kurz neu";
+                case 50:return "Nur das, was niemand vermisst";case 51:return "Auch Drucker, Suchindex und Animationen";case 52:return "Alle alten Werte zurück";case 53:return "Öffnet die Einstellungen von Windows";
+                case 80:return "Auslastung, Temperaturen, Download und Upload";case 81:return "Für Spotify, Browser und andere Player";case 82:return "Rot ab 90 Prozent";case 83:return "Falls eines nicht mehr zu finden ist";}
+            if(page==4&&starts.Count>Starts)return "Mausrad zeigt mehr. Ausgeschaltete Programme bleiben installiert.";if(page==4)return "Ausgeschaltete Programme bleiben installiert.";
+            if(page==5&&lean.Count==0)return "Die Liste der Einstellungen fehlt.";return page==0||page==3?"":"Mit der Maus auf einen Eintrag zeigen, dann steht hier die Erklärung.";
         }
         protected override void OnMouseMove(MouseEventArgs e){int id=At(e.Location);if(id!=hover){hover=id;Cursor=id>=0?Cursors.Hand:Cursors.Default;Invalidate();}}
-        protected override void OnMouseWheel(MouseEventArgs e){if(page==3){firstStart=Math.Max(0,Math.Min(starts.Count-14,firstStart-Math.Sign(e.Delta)*2));Invalidate();return;}first=Math.Max(0,Math.Min(schemes.Count-Rows,first-Math.Sign(e.Delta)*3));Invalidate();}
-        protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();}
+        protected override void OnMouseWheel(MouseEventArgs e){if(page==4){firstStart=Math.Max(0,Math.Min((starts.Count-Starts+1)/2*2,firstStart-Math.Sign(e.Delta)*2));Invalidate();return;}if(page==0){first=Fit(first-Math.Sign(e.Delta)*4);Invalidate();}}
+        protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();if(e.KeyCode==Keys.Down||e.KeyCode==Keys.Up){page=(page+(e.KeyCode==Keys.Down?1:5))%6;leanError=null;hover=-1;Load();}}
         protected override void OnMouseClick(MouseEventArgs e){
             int id=At(e.Location);if(id<0||e.Button!=MouseButtons.Left||preview)return;
             try{
@@ -224,116 +254,91 @@ namespace DarkCrystal {
                 else if(id==83)Tile.Reset();
                 else if(id>=93&&id<99){Desk.Set(Parts.Keys[id-93],Desk.Get(Parts.Keys[id-93],1)==1?0:1);StartGlow();}
                 else if(id>=90&&id<93){string key=tileKeys[id-90]+"Bar";Desk.Set(key,Desk.Get(key,0)==1?0:1);Desk.Set(tileKeys[id-90],1);StartGlow();}
-                else if(id>=30&&id<36){Desk.Set(moreKeys[id-30],Desk.Get(moreKeys[id-30],1)==1?0:1);StartGlow();}
-                else if(id==84)new MixerWindow(false).Show();
-                else if(id==85)Health.Check(true);
-                else if(id==86)new UninstallWindow(-1).Show();
-                else if(id==87)new FontWindow(null).Show();
-                else if(id==88)new SpeedWindow(-1).Show();
-                else if(id==89)new ShredWindow(null).Show();
+                else if(id>=200&&id<300){
+                    string key=functions[id-200].Split('|')[0];bool now=On(id);
+                    if(key=="*Saver")Saver.Set(!now);else if(key=="*Sound"){Desk.Set("Sound",now?0:1);if(!now)Chime();}else if(key=="*Klang"){Sounds.Set(Registry.CurrentUser,!now);if(!now)Sounds.Play("Meldung");}else{Desk.Set(key,now?0:1);StartGlow();}
+                }
+                else if(id>=300&&id<400){Open(id-300);return;}
                 else if(id==53)Process.Start(new ProcessStartInfo("ms-settings:startupapps"){UseShellExecute=true});
                 else if(id>=1000){var start=starts[id-1000];Work(delegate{return start.Switch(!start.On);});return;}
                 else if(id>=50&&id<53){SwitchLean(lean.FindAll(delegate(Lean i){return id==50?i.Default&&!active.Contains(i.Id):id==51?!active.Contains(i.Id):active.Contains(i.Id);}),id!=52);return;}
                 else if(id>=60&&id<80){var item=lean[id-60];SwitchLean(new List<Lean>{item},!active.Contains(item.Id));return;}
-                else if(id==22)Saver.Set(!saver);
-                else if(id>=20&&id<24){Desk.Set(keys[id-20],Desk.Get(keys[id-20],1)==1?0:1);StartGlow();}
-                else if(id==24){string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}}
-                else if(id==25)Drivers.CheckAndTell(true);
-                else if(id==26)Freshen.Ask(this);
-                else if(id==27)new TwinWindow().Show();
                 else if(id==15){Work(ExplorerStyle.Switch);return;}
-                else if(id==14){Sounds.Set(Registry.CurrentUser,!klang);if(!klang)Sounds.Play("Meldung");}
+                else if(id==16){Work(Symbols.Switch);return;}
                 else if(id<6)Desk.SetAccent(colours[id]);
                 else if(id>=100)Desk.SetScheme(schemes[id-100]);
-                else if(id==10){if(!own)Desk.SetWallpaper(Desk.Picture);Desk.Set("Animated",own&&animated?0:1);StartGlow();}
-                else if(id==11)using(var pick=new OpenFileDialog{Title="Eigenes Hintergrundbild",Filter="Bilder|*.jpg;*.jpeg;*.png;*.bmp"}){if(pick.ShowDialog(this)==DialogResult.OK)Desk.SetWallpaper(pick.FileName);}
-                else if(id==12){Desk.Set("Sound",sound?0:1);if(!sound)Chime();}
+                else if(id==10||id==11){if(!own)Desk.SetWallpaper(Desk.Picture);Desk.Set("Animated",id==10?1:0);StartGlow();}
+                else if(id==12)using(var pick=new OpenFileDialog{Title="Eigenes Hintergrundbild",Filter="Bilder|*.jpg;*.jpeg;*.png;*.bmp"}){if(pick.ShowDialog(this)==DialogResult.OK)Desk.SetWallpaper(pick.FileName);}
                 else if(id==13){Desk.SetAccent(colours[0]);if(schemes.Contains("DarkCrystal"))Desk.SetScheme("DarkCrystal");Desk.SetWallpaper(Desk.Picture);Desk.Set("Animated",1);Desk.Set("Sound",1);Sounds.Set(Registry.CurrentUser,true);StartGlow();}
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Crystal OS");}
             int keep=first;Load();if(id>=100)first=keep;
         }
+        void Open(int tool){
+            switch(tool){
+                case 0:new MixerWindow(false).Show();break;case 1:new SpeedWindow(-1).Show();break;case 2:Health.Check(true);break;case 3:Drivers.CheckAndTell(true);break;case 4:Freshen.Ask(this);break;
+                case 5:new TwinWindow().Show();break;case 6:new UninstallWindow(-1).Show();break;case 7:new ShredWindow(null).Show();break;case 8:new FontWindow(null).Show();break;
+                case 9:string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}break;
+            }
+        }
         static void StartGlow(){Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe"),"--background --silent"){UseShellExecute=false});}
         public static void Chime(){string file=Path.Combine(Desk.Folder,"Extras\\Startton.wav");if(File.Exists(file))using(var player=new System.Media.SoundPlayer(file))player.PlaySync();}
-        void Head(Graphics g,string text,float y){Look.Text(g,text,"Segoe UI Semibold",16,Look.Ink,new RectangleF(360,y,460,26),StringAlignment.Near,false);}
-        void Switch(Graphics g,int id,string text,bool on){
-            var r=Place(id);bool lit=id==hover;Look.Dot(g,r.X+7,r.Y+r.Height/2,on?5:3,on?Look.Light:Color.FromArgb(94,94,101));
-            Look.Text(g,text,"Segoe UI",15,lit?Look.Light:on?Look.Ink:Look.Soft,new RectangleF(r.X+24,r.Y,r.Width-24,r.Height),StringAlignment.Near,false);
+        static readonly Color Side=Color.FromArgb(17,17,20),Card=Color.FromArgb(21,21,24),Over=Color.FromArgb(29,29,33),Lit=Color.FromArgb(38,34,29),Dim=Color.FromArgb(94,94,101);
+        static void Box(Graphics g,RectangleF r,float radius,Color fill,Color edge){using(var path=Shape.Round(r,radius)){using(var b=new SolidBrush(fill))g.FillPath(b,path);if(edge.A>0)using(var pen=new Pen(edge,1.2f))g.DrawPath(pen,path);}}
+        void Label(Graphics g,string text,float y){Look.Text(g,text,"Segoe UI Semibold",14,Look.Soft,new RectangleF(X0,y,620,22),StringAlignment.Near,false);}
+        static void Knob(Graphics g,float x,float y,bool on){Box(g,new RectangleF(x,y,38,20),10,on?Look.Light:Color.FromArgb(44,44,49),Color.Transparent);Look.Dot(g,on?x+28:x+10,y+10,7,on?Look.Back:Color.FromArgb(150,150,156));}
+        void Row(Graphics g,int id,string title,bool on){
+            var r=Place(id);Box(g,r,10,hover==id&&!busy?Over:Card,Color.Transparent);
+            Look.Text(g,title,"Segoe UI",15,busy?Look.Quiet:on?Look.Ink:Look.Soft,new RectangleF(r.X+16,r.Y-1,r.Width-76,r.Height),StringAlignment.Near,false);Knob(g,r.Right-52,r.Y+r.Height/2-10,on);
         }
+        void Choice(Graphics g,int id,string text,bool on){var r=Place(id);Box(g,r,10,on?Lit:hover==id?Over:Card,on?Look.Blend(Lit,Look.Light,.6f):Color.Transparent);Look.Text(g,text,on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Light:Look.Soft,new RectangleF(r.X+4,r.Y-1,r.Width-8,r.Height),StringAlignment.Center,false);}
         protected override void OnPaint(PaintEventArgs e){
             Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.Clear(Look.Back);g.ScaleTransform(zoom,zoom);
-            foreach(int id in new[]{40,41,42,43,44,45}){
-                var r=Place(id);bool on=page==id-40;Look.Text(g,id==40?"Aussehen":id==41?"Funktionen":id==42?"Ressourcen":id==43?"Autostart":id==44?"Widgets":"Mehr",on?"Segoe UI Semibold":"Segoe UI",16,on?Look.Ink:id==hover?Look.Light:Look.Quiet,r,StringAlignment.Near,false);
-                if(on)using(var pen=new Pen(Look.Light,2){StartCap=LineCap.Round,EndCap=LineCap.Round})g.DrawLine(pen,r.X+1,r.Bottom,r.X+26,r.Bottom);
-            }
-            string fresh=preview?"Update laden":Updates.Text;if(fresh.Length>0){var r=Place(46);bool gold=preview||Updates.Now==Updates.State.Ready||Updates.Now==Updates.State.Working;if(gold){float w=g.MeasureString(fresh,new Font("Segoe UI Semibold",11)).Width;Look.Glow(g,r.Right-w-16,r.Y+17,14,Look.Light,.6f);Look.Dot(g,r.Right-w-16,r.Y+17,3.5f,Look.Spark);}Look.Text(g,fresh,gold?"Segoe UI Semibold":"Segoe UI",14,Updates.Now==Updates.State.Failed?Look.Danger:hover==46?Look.Spark:gold?Look.Light:Look.Quiet,r,StringAlignment.Far,false);}
-            if(page==2){DrawLean(g);return;}if(page==3){DrawStarts(g);return;}if(page==4){DrawTiles(g);return;}if(page==5){DrawMore(g);return;}
-            g.TranslateTransform(0,Down);float pulse=.5f+.5f*(float)Math.Sin(clock.ElapsedMilliseconds%3600/3600.0*2*Math.PI);
-            Look.SparkRing(g,163,190,112,.40f,1,Look.Light,pulse);Look.Text(g,"Crystal OS","Segoe UI Light",31,Look.Ink,new RectangleF(51,158,224,60),StringAlignment.Center,false);
-            Look.Text(g,busy?"Wird umgestellt …":leanError??(own?animated?"Live-Hintergrund":"Ring":"Eigenes Bild"),"Segoe UI",14,leanError!=null&&!busy?Look.Danger:Look.Quiet,new RectangleF(13,340,300,24),StringAlignment.Center,false);
-            Switch(g,15,explorer<0?"Explorer-Stil (Windhawk fehlt)":"Explorer im Crystal-OS-Stil",explorer==1);Switch(g,12,"Startton",sound);Switch(g,14,"Eigene Systemklänge",klang);Switch(g,13,"Alles zurück auf Schwarz-Gold",false);
-            if(page==1){
-                Head(g,"Immer dabei",40);Head(g,"Werkzeuge",296);
-                for(int i=0;i<8;i++){
-                    var r=Place(20+i);bool lit=hover==20+i,tool=i>3,on=!tool&&(i==2?saver:preview||Desk.Get(keys[i],1)==1),blocked=i==1&&on&&!preview&&Desk.Get("SearchBlocked",0)==1;
-                    if(on)Look.Glow(g,r.X+7,r.Y+16,18,Look.Light,.45f);Look.Dot(g,r.X+7,r.Y+16,on?5:3,on?Look.Spark:tool?Look.Light:Color.FromArgb(94,94,101));
-                    Look.Text(g,titles[i],"Segoe UI",16,lit?Look.Light:on||tool?Look.Ink:Look.Soft,new RectangleF(r.X+24,r.Y+3,r.Width-24,26),StringAlignment.Near,false);
-                    Look.Text(g,blocked?"Alt + Leertaste gehört gerade einem anderen Programm":notes[i],"Segoe UI",13,blocked?Look.Danger:Look.Quiet,new RectangleF(r.X+24,r.Y+26,r.Width-24,20),StringAlignment.Near,false);
-                }
-                return;
-            }
-            Head(g,"Farbe",40);
+            using(var b=new SolidBrush(Side))g.FillRectangle(b,0,0,180,580);
+            float turn=clock.ElapsedMilliseconds%4200/4200f;Small(g,90,56,27,turn);Look.Text(g,"Crystal OS","Segoe UI Semibold",16,Look.Ink,new RectangleF(10,96,160,26),StringAlignment.Center,false);
             for(int i=0;i<6;i++){
-                var r=Place(i);bool on=(colours[i].ToArgb()&0xFFFFFF)==accent;using(var brush=new SolidBrush(colours[i]))g.FillEllipse(brush,r.X+13,r.Y+4,38,38);
-                if(on||i==hover)using(var pen=new Pen(on?Look.Light:Color.FromArgb(94,94,101),1.8f))g.DrawEllipse(pen,r.X+8,r.Y-1,48,48);
-                Look.Text(g,names[i],"Segoe UI",13,on?Look.Ink:Look.Quiet,new RectangleF(r.X-6,r.Y+50,r.Width+12,20),StringAlignment.Center,false);
+                var r=Place(40+i);bool on=page==i;if(on||hover==40+i)Box(g,r,10,on?Lit:Over,Color.Transparent);if(on)Box(g,new RectangleF(r.X,r.Y+11,3,r.Height-22),1.5f,Look.Light,Color.Transparent);
+                Look.Text(g,pages[i],on?"Segoe UI Semibold":"Segoe UI",15,on?Look.Ink:hover==40+i?Look.Light:Look.Soft,new RectangleF(r.X+20,r.Y-1,r.Width-24,r.Height),StringAlignment.Near,false);
             }
-            Head(g,"Hintergrund",176);Switch(g,10,"Live-Hintergrund, Licht wandert",own&&animated);Switch(g,11,"Eigenes Bild wählen …",!own);
-            Head(g,"Mauszeiger",300);
-            for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++)Switch(g,100+i,Pointers.Show(schemes[i]),schemes[i]==scheme);
-            if(schemes.Count>Rows){float h=Rows*26,part=h*Rows/schemes.Count;using(var pen=new Pen(Color.FromArgb(80,80,87),3){StartCap=LineCap.Round,EndCap=LineCap.Round}){float y=338+(h-part)*first/(schemes.Count-Rows);g.DrawLine(pen,828,y,828,y+part-4);}}
+            string fresh=preview?"Update laden":Updates.Text;updateShown=fresh;
+            if(fresh.Length>0){var r=Place(46);bool ready=preview||Updates.Now==Updates.State.Ready;if(ready)Box(g,r,17,hover==46?Look.Spark:Look.Light,Color.Transparent);Look.Text(g,fresh,ready?"Segoe UI Semibold":"Segoe UI",13,ready?Look.Back:Updates.Now==Updates.State.Failed?Look.Danger:Look.Quiet,new RectangleF(r.X,r.Y-1,r.Width,r.Height),StringAlignment.Center,false);}
+            Look.Text(g,heads[page],"Segoe UI Light",27,Look.Ink,new RectangleF(X0-1,20,620,38),StringAlignment.Near,false);Look.Text(g,hints[page],"Segoe UI",14,Look.Quiet,new RectangleF(X0,56,620,24),StringAlignment.Near,false);
+            if(page==0)DrawLook(g);
+            else if(page==1)for(int i=0;i<functions.Length;i++)Row(g,200+i,functions[i].Split('|')[1],On(200+i));
+            else if(page==2)for(int i=0;i<tools.Length;i++){var r=Place(300+i);bool lit=hover==300+i;Box(g,r,10,lit?Over:Card,Color.Transparent);Look.Text(g,tools[i].Split('|')[0],"Segoe UI",15,lit?Look.Light:Look.Ink,new RectangleF(r.X+16,r.Y-1,r.Width-56,r.Height),StringAlignment.Near,false);
+                using(var pen=new Pen(lit?Look.Light:Dim,1.8f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})g.DrawLines(pen,new[]{new PointF(r.Right-26,r.Y+24),new PointF(r.Right-20,r.Y+30),new PointF(r.Right-26,r.Y+36)});}
+            else if(page==3)DrawTiles(g);
+            else if(page==4){for(int i=firstStart;i<Math.Min(starts.Count,firstStart+Starts);i++)Row(g,1000+i,starts[i].Title,starts[i].On);if(starts.Count==0)Label(g,"Kein Programm startet mit Windows.",100);}
+            else{for(int i=0;i<lean.Count;i++)Row(g,60+i,lean[i].Title,active.Contains(lean[i].Id));string[] all={"Empfohlen","Alles sparen","Wie Windows"};for(int i=0;i<3;i++)Choice(g,50+i,all[i],false);}
+            if(page==4)Look.Text(g,hover==53?"Öffnet die Einstellungen von Windows":Hint(),"Segoe UI",13,leanError!=null&&!busy?Look.Danger:Look.Quiet,new RectangleF(X0,520,620,20),StringAlignment.Near,false);
+            else Look.Text(g,Hint(),"Segoe UI",13,leanError!=null&&!busy?Look.Danger:Look.Quiet,new RectangleF(X0,542,620,22),StringAlignment.Near,false);
+            if(page==4)Look.Text(g,"Store-Apps in den Einstellungen","Segoe UI Semibold",14,hover==53?Look.Spark:Look.Light,new RectangleF(X0,542,300,22),StringAlignment.Near,false);
         }
-        void DrawLean(Graphics g){
-            string state=busy?"Wird umgestellt …":leanError??(lean.Count==0?"Die Liste der Einstellungen fehlt.":active.Count+" von "+lean.Count+" Einstellungen sind an. Beim Ausschalten kommt der alte Wert zurück.");
-            Look.Text(g,state,"Segoe UI",15,leanError!=null&&!busy?Look.Danger:Look.Quiet,new RectangleF(48,72,764,26),StringAlignment.Near,false);
-            for(int i=0;i<lean.Count;i++)Row(g,60+i,lean[i].Title,lean[i].Note,active.Contains(lean[i].Id));
-            string[] all={"Empfohlen","Alles sparen","Alles wie Windows"};
-            for(int i=0;i<3;i++)Look.Text(g,all[i],"Segoe UI Semibold",15,busy?Look.Quiet:hover==50+i?Look.Spark:Look.Light,Place(50+i),StringAlignment.Near,false);
+        static void Small(Graphics g,float x,float y,float r,float turn){
+            double a=turn*2*Math.PI;float sx=x+r*(float)Math.Sin(a),sy=y-r*(float)Math.Cos(a);using(var pen=new Pen(Look.Rest,1.5f))g.DrawEllipse(pen,x-r,y-r,r*2,r*2);
+            for(int i=0;i<36;i++){float p=(i+1)/36f;using(var pen=new Pen(Look.Blend(Look.Rest,Look.Light,p*p),1.5f+1.6f*p*p))g.DrawArc(pen,x-r,y-r,r*2,r*2,(turn-.4f+.4f*i/36)*360-90,.4f*10+.6f);}
+            Look.Glow(g,sx,sy,15,Look.Light,.55f);Look.Dot(g,sx,sy,3.6f,Look.Spark);
         }
-        void Row(Graphics g,int id,string title,string note,bool on){
-            var r=Place(id);bool lit=hover==id&&!busy;
-            if(on)Look.Glow(g,r.X+7,r.Y+16,18,Look.Light,.45f);Look.Dot(g,r.X+7,r.Y+16,on?5:3,on?Look.Spark:Color.FromArgb(94,94,101));
-            Look.Text(g,title,"Segoe UI",16,busy?Look.Quiet:lit?Look.Light:on?Look.Ink:Look.Soft,new RectangleF(r.X+24,r.Y+3,r.Width-24,26),StringAlignment.Near,false);
-            Look.Text(g,note,"Segoe UI",13,Look.Quiet,new RectangleF(r.X+24,r.Y+26,r.Width-24,20),StringAlignment.Near,false);
-        }
-        void DrawMore(Graphics g){
-            for(int i=0;i<2;i++)Look.Text(g,i==0?"Immer dabei":"Werkzeuge","Segoe UI Semibold",16,Look.Ink,new RectangleF(48+i*396,92,300,26),StringAlignment.Near,false);
-            for(int i=0;i<12;i++){int id=i<6?30+i:78+i;Row(g,id,moreTitles[i],moreNotes[i],i<6&&(preview||Desk.Get(moreKeys[i],1)==1));if(i>5){var r=Place(id);Look.Dot(g,r.X+7,r.Y+16,3,Look.Light);}}
+        void DrawLook(Graphics g){
+            int now=Array.FindIndex(colours,delegate(Color c){return (c.ToArgb()&0xFFFFFF)==accent;});Label(g,"Farbe"+(now<0?"":"  ·  "+names[now]),86);
+            for(int i=0;i<6;i++){var r=Place(i);using(var brush=new SolidBrush(colours[i]))g.FillEllipse(brush,r.X+8,r.Y+8,34,34);if(i==now||i==hover)using(var pen=new Pen(i==now?Look.Light:Dim,2))g.DrawEllipse(pen,r.X+3,r.Y+3,44,44);}
+            Label(g,"Hintergrund",176);Choice(g,10,"Leuchtender Ring",own&&animated);Choice(g,11,"Stiller Ring",own&&!animated);Choice(g,12,"Eigenes Bild …",!own);
+            Label(g,"Mauszeiger",264);Box(g,new RectangleF(X0,288,616,152),10,Card,Color.Transparent);
+            for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++){
+                var r=Place(100+i);bool on=schemes[i]==scheme;if(on||hover==100+i)Box(g,new RectangleF(r.X+6,r.Y+1,r.Width-12,r.Height-2),7,on?Lit:Over,Color.Transparent);Look.Dot(g,r.X+22,r.Y+14,on?4:2.6f,on?Look.Light:Dim);
+                Look.Text(g,Pointers.Show(schemes[i]),on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Ink:hover==100+i?Look.Light:Look.Soft,new RectangleF(r.X+38,r.Y-1,r.Width-50,r.Height),StringAlignment.Near,false);
+            }
+            if(schemes.Count>Rows){float part=Math.Max(18,136f*Rows/schemes.Count),y=296+(136-part)*first/Math.Max(1,Fit(9999));Box(g,new RectangleF(X0+606,y,4,part),2,Color.FromArgb(80,80,87),Color.Transparent);}
+            Row(g,15,"Explorer im Crystal-OS-Stil",explorer==1);Row(g,16,"Symbole im Crystal-OS-Stil",symbols);var b=Place(13);Box(g,b,10,hover==13?Over:Card,Color.Transparent);Look.Text(g,"Alles zurück auf Schwarz-Gold","Segoe UI",15,hover==13?Look.Light:Look.Soft,new RectangleF(b.X+16,b.Y-1,b.Width-20,b.Height),StringAlignment.Near,false);
         }
         void DrawTiles(Graphics g){
-            Look.Text(g,"Auf dem Desktop verschiebst du ein Widget durch Ziehen, an der Ecke unten rechts änderst du die Größe.","Segoe UI",15,Look.Quiet,new RectangleF(48,72,764,26),StringAlignment.Near,false);
-            string[] title={"Uhr, CPU, GPU und Internet","Musik","Speicherplatz"},note={"Auslastung, Arbeitsspeicher, Temperaturen, Download und Upload in Echtzeit","Titel, Zurück, Pause und Weiter für Spotify, Browser und andere Player","Ein Ring für jede eingebaute Festplatte, rot ab 90 Prozent"};
-            for(int i=0;i<3;i++)Row(g,80+i,title[i],note[i],preview||Desk.Get(tileKeys[i],1)==1);
+            string[] title={"Uhr, CPU, GPU und Internet","Musik","Speicherplatz"};
             for(int i=0;i<3;i++){
-                var r=Place(90+i);bool on=preview||Desk.Get(tileKeys[i],1)==1,below=preview?i==0:Desk.Get(tileKeys[i]+"Bar",0)==1;
-                using(var path=Shape.Round(r,17))using(var pen=new Pen(hover==90+i?Look.Light:Look.Rest,1.2f))g.DrawPath(pen,path);
-                var part=new RectangleF(below?r.X+r.Width/2-6:r.X+3,r.Y+3,r.Width/2+3,r.Height-6);using(var path=Shape.Round(part,14))using(var fill=new SolidBrush(Color.FromArgb(on?46:20,Look.Light)))g.FillPath(fill,path);
-                Look.Text(g,"Desktop","Segoe UI",14,!below&&on?Look.Light:Look.Quiet,new RectangleF(r.X+3,r.Y+2,r.Width/2-6,r.Height-4),StringAlignment.Center,false);
-                Look.Text(g,"Taskleiste","Segoe UI",14,below&&on?Look.Light:Look.Quiet,new RectangleF(r.X+r.Width/2-3,r.Y+2,r.Width/2,r.Height-4),StringAlignment.Center,false);
+                bool on=preview||Desk.Get(tileKeys[i],1)==1,below=preview?i==0:Desk.Get(tileKeys[i]+"Bar",0)==1;Row(g,80+i,title[i],on);
+                var r=Place(90+i);Box(g,r,10,Card,hover==90+i?Look.Blend(Card,Look.Light,.4f):Color.Transparent);if(on)Box(g,new RectangleF(below?r.X+100:r.X+3,r.Y+3,97,r.Height-6),8,Lit,Look.Blend(Lit,Look.Light,.5f));
+                Look.Text(g,"Desktop","Segoe UI",13,!below&&on?Look.Light:Look.Quiet,new RectangleF(r.X,r.Y-1,100,r.Height),StringAlignment.Center,false);Look.Text(g,"Taskleiste","Segoe UI",13,below&&on?Look.Light:Look.Quiet,new RectangleF(r.X+100,r.Y-1,100,r.Height),StringAlignment.Center,false);
             }
-            Look.Text(g,"Werte im ersten Widget, einzeln an und aus","Segoe UI",15,Look.Quiet,new RectangleF(48,292,700,26),StringAlignment.Near,false);
-            for(int i=0;i<6;i++){
-                var r=Place(93+i);bool on=preview?i!=2:Desk.Get(Parts.Keys[i],1)==1;
-                using(var path=Shape.Round(r,17)){if(on)using(var fill=new SolidBrush(Color.FromArgb(46,Look.Light)))g.FillPath(fill,path);using(var pen=new Pen(hover==93+i?Look.Light:Look.Rest,1.2f))g.DrawPath(pen,path);}
-                Look.Dot(g,r.X+18,r.Y+17,on?4:2.6f,on?Look.Light:Color.FromArgb(94,94,101));Look.Text(g,Parts.Names[i],"Segoe UI",14,on?Look.Light:Look.Quiet,new RectangleF(r.X+30,r.Y+1,r.Width-34,r.Height-2),StringAlignment.Near,false);
-            }
-            Look.Text(g,"Alle an den ursprünglichen Platz","Segoe UI Semibold",15,hover==83?Look.Spark:Look.Light,Place(83),StringAlignment.Near,false);
-        }
-        void DrawStarts(Graphics g){
-            int on=starts.FindAll(delegate(StartItem i){return i.On;}).Count;
-            string state=busy?"Wird umgestellt …":leanError??(starts.Count==0?"Kein Programm startet mit Windows.":on+" von "+starts.Count+" starten mit Windows. Ausgeschaltete Programme bleiben installiert."+(starts.Count>14?" Mausrad zeigt mehr.":""));
-            Look.Text(g,state,"Segoe UI",15,leanError!=null&&!busy?Look.Danger:Look.Quiet,new RectangleF(48,72,764,26),StringAlignment.Near,false);
-            for(int i=firstStart;i<Math.Min(starts.Count,firstStart+14);i++)Row(g,1000+i,starts[i].Title,starts[i].Note,starts[i].On);
-            Look.Text(g,"Store-Apps in den Einstellungen","Segoe UI Semibold",15,hover==53?Look.Spark:Look.Light,Place(53),StringAlignment.Near,false);
+            Label(g,"Das zeigt das erste Widget",284);for(int i=0;i<6;i++)Choice(g,93+i,Parts.Names[i],preview?i!=2:Desk.Get(Parts.Keys[i],1)==1);
+            var b=Place(83);Look.Text(g,"Widgets an den ursprünglichen Platz","Segoe UI Semibold",14,hover==83?Look.Spark:Look.Light,b,StringAlignment.Near,false);
         }
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
         [STAThread] static int Main(string[] args){
@@ -345,6 +350,7 @@ namespace DarkCrystal {
             if(args.Length>0&&args[0]=="--shred"){var files=new string[args.Length-1];Array.Copy(args,1,files,0,files.Length);Application.Run(new ShredWindow(files));return 0;}
             if(args.Length>0&&args[0]=="--font")return Fonts.Elevated(args);
             if(args.Length>0&&args[0]=="--explorer")return ExplorerStyle.Elevated(args);
+            if(args.Length>0&&args[0]=="--icons")return Symbols.Elevated(args);
             if(args.Length>0&&args[0]=="--sounds"){Sounds.Set(Registry.CurrentUser,true);return 0;}
             if(args.Length>0&&args[0]=="--screenshots")return Shots.Move();
             if(Saver.Run(args))return 0;

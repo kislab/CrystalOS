@@ -14,6 +14,8 @@ if($Machine){
     # Golden folders: closed and open. Windows uses its own icons again when these two values are removed.
     $icons="$MachineRoot\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons"
     foreach($index in '3','4'){Set-Value $icons $index "$extras\Ordner.ico,0" 'String'}
+    # Drives, "Dieser PC" and the known folders; the part of each user follows at sign-in.
+    if($MachineRoot -eq 'HKLM:' -and (Test-Path "$base\CrystalPanel.exe")){$set=Start-Process "$base\CrystalPanel.exe" -ArgumentList '--icons on' -PassThru -Wait;if($set.ExitCode -ne 0){Write-Warning "Symbole nicht eingerichtet: $($set.ExitCode)"}}
     # AllowTelemetry is already set in Configure-Defaults.ps1; the Home edition always sends the required minimum.
     Set-Value "$MachineRoot\SOFTWARE\Policies\Microsoft\Windows\DataCollection" 'DoNotShowFeedbackNotifications' 1
     Set-Value "$MachineRoot\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo" 'DisabledByGroupPolicy' 1

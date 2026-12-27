@@ -134,6 +134,8 @@ namespace DarkCrystal {
         bool byState=false,gaveWay=false;
         [DllImport("kernel32.dll")] static extern bool SetProcessShutdownParameters(uint level,uint flags);
         bool holding=false; // a lock was reported: the lock screen follows
+        // Right after the start: the second half of an update is still to come.
+        internal static bool Finishing(){foreach(string key in new[]{"PackagesPending","RebootInProgress","RebootPending"})try{using(var k=Registry.LocalMachine.OpenSubKey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\"+key))if(k!=null)return true;}catch(Exception){}return false;}
         internal static bool UpdatesPending(){
             foreach(string key in new[]{"Component Based Servicing\\RebootPending","WindowsUpdate\\Auto Update\\RebootRequired"})
                 try{using(var k=Registry.LocalMachine.OpenSubKey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"+key))if(k!=null)return true;}catch(Exception){}
@@ -236,7 +238,7 @@ namespace DarkCrystal {
         }
         protected override void OnStart(string[] args){
             Watch();var keep=new Thread(Keep);keep.IsBackground=true;keep.Start();if(!File.Exists(flag))LaunchSoon("standby");
-            if(!File.Exists(flag)){if(!AutoLogon())LaunchSoon("lock");return;}
+            if(!File.Exists(flag)){if(!AutoLogon())LaunchSoon("lock");else if(Stage.Finishing())LaunchSoon("updates");return;} // Windows finishes updates before it signs in by itself
             // Only until the first logon; the setup script removes the marker there.
             LaunchSoon("boot");
         }
@@ -260,9 +262,9 @@ namespace DarkCrystal {
                 using(var self=Process.GetCurrentProcess())if(!OpenProcessToken(self.Handle,0xF01FF,out token)){error=Marshal.GetLastWin32Error();return false;}
                 if(!DuplicateTokenEx(token,0xF01FF,IntPtr.Zero,2,1,out copy)||!SetTokenInformation(copy,12,ref session,4)){error=Marshal.GetLastWin32Error();return false;}
                 string file=Assembly.GetExecutingAssembly().Location,arguments="--show "+mode;
-                if(mode=="leave"||mode=="down"){ // the native ring is there at once, even while Windows closes everything
+                if(mode=="leave"||mode=="down"||mode=="updates"){ // the native ring is there at once, even while Windows closes everything
                     file=Path.Combine(Path.GetDirectoryName(file),"CrystalBegin.exe");
-                    arguments="--ring "+(mode=="leave"?"60":"3600")+(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"State\\FirstStart.txt"))?" \"Moment\" \"Windows wird eingerichtet\"":Stage.UpdatesPending()?" \"Updates\" \"Updates werden eingerichtet\"":" \"Bis gleich\" \"Windows wird beendet\"");
+                    arguments="--ring "+(mode=="leave"?"60":mode=="updates"?"1200":"3600")+(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"State\\FirstStart.txt"))?" \"Moment\" \"Windows wird eingerichtet\"":mode=="updates"||Stage.UpdatesPending()?" \"Updates\" \"Updates werden eingerichtet\"":" \"Bis gleich\" \"Windows wird beendet\"");
                 }
                 var start=new StartupInfo();start.cb=Marshal.SizeOf(typeof(StartupInfo));start.desktop="winsta0\\Winlogon";ProcessInfo info;
                 ok=CreateProcessAsUser(copy,file,"\""+file+"\" "+arguments,IntPtr.Zero,IntPtr.Zero,false,0,IntPtr.Zero,Path.GetDirectoryName(file),ref start,out info);

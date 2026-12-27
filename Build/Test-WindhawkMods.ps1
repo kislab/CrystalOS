@@ -23,6 +23,13 @@ try{
     Set-ItemProperty "$registry\Engine\Mods\local@crystal-os-explorer" Disabled 1
     & $run | Out-Null
     if((Get-ItemProperty "$registry\Engine\Mods\local@crystal-os-explorer").Disabled -ne 1 -or @(Get-ChildItem "$data\Engine\Mods\64\*.dll").Count -ne 4){throw 'A second run changed existing mods'}
+    # An older own mod is renewed and stays switched off; nothing else is touched, and nothing removed comes back.
+    $ownKey="$registry\Engine\Mods\local@crystal-os-explorer"
+    Set-ItemProperty $ownKey Version '1.0.0';Set-ItemProperty "$ownKey\Settings" darkness 50;$before=(Get-ItemProperty $ownKey).LibraryFileName
+    Remove-Item "$registry\Engine\Mods\translucent-windows" -Recurse
+    & "$PSScriptRoot\Install-WindhawkMods.ps1" -Source "$PSScriptRoot\Windhawk" -DataRoot $data -RegistryRoot $registry -UpdateOwn | Out-Null
+    $after=Get-ItemProperty $ownKey
+    if($after.LibraryFileName -eq $before -or !(Test-Path "$data\Engine\Mods\64\$($after.LibraryFileName)") -or $after.Version -eq '1.0.0' -or $after.Disabled -ne 1 -or (Get-ItemProperty "$ownKey\Settings").darkness -ne 50 -or (Test-Path "$registry\Engine\Mods\translucent-windows")){throw 'Renewing the own mod failed'}
 }finally{
     if(Test-Path $registry){Remove-Item $registry -Recurse -Force}
     if(Test-Path $data){Remove-Item -LiteralPath $data -Recurse -Force}

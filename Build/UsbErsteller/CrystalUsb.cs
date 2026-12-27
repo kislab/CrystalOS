@@ -33,6 +33,8 @@ namespace DarkCrystal {
     static class Units {
         static readonly CultureInfo De=CultureInfo.GetCultureInfo("de-DE");
         public static string Text(double n){string[] u={"Byte","KB","MB","GB","TB"};int i=0;while(n>=1000&&i<4){n/=1000;i++;}return n.ToString(i==0||n>=100?"0":n>=10?"0.#":"0.0",De)+" "+u[i];}
+        // "2,3 von 6,2 GB": both in the unit of the whole.
+        public static string Of(double n,double all){string end=Text(all);string unit=end.Substring(end.LastIndexOf(' ')+1);double size=1;foreach(string u in new[]{"Byte","KB","MB","GB","TB"}){if(u==unit)break;size*=1000;}n=Math.Min(n,all)/size;return n.ToString(n>=100||size==1?"0":"0.0",De)+" von "+end;}
         public static string Time(double s){if(s<75)return "noch etwa 1 Minute";int m=(int)Math.Ceiling(s/60);return m<90?"noch etwa "+m+" Minuten":"noch etwa "+(m/60)+" Std. "+(m%60)+" Min.";}
     }
     sealed class Stopped : Exception {}
@@ -95,21 +97,28 @@ namespace DarkCrystal {
         // A Windows file of one's own needs no download, a finished Crystal OS nothing at all.
         public bool Skips(int step){return step==1&&iso!=null||step<3&&whole;}
         public string Rate{get{if(busy!=null)return busy;
-            double s=clock.Elapsed.TotalSeconds;long d=Interlocked.Read(ref done)-from,t=Interlocked.Read(ref total);if(Step==3)return Detail+(s>20&&d>0?"  ·  "+Units.Time((t-from-d)/(d/s)):"");if(s<3||d<=0||Step==4)return Detail;
-            double speed=d/s;return (Step==2&&current.Length>0?current+"  ·  ":"")+Units.Text(speed)+"/s  ·  "+Units.Time((t-from-d)/speed);
+            double s=clock.Elapsed.TotalSeconds;long d=Interlocked.Read(ref done)-from,t=Interlocked.Read(ref total);if(Step==3)return Detail+(s>20&&d>0?"  ·  "+Units.Time((t-from-d)/(d/s)):"");if(d<0||t<2||Step==4)return Detail;string amount=(Step==2&&current.Length>0?current+"  ·  ":"")+Units.Of(from+d,t);if(s<3||d==0)return amount+(Detail.Length>0?"\n"+Detail:"");
+            double speed=d/s;return amount+"\n"+Units.Text(speed)+"/s  ·  "+Units.Time((t-from-d)/speed);
         }}
-        internal void Sample(float part){total=1000;done=(long)(part*1000);Detail="24,8 MB/s  \u00B7  noch etwa 4 Minuten";} // for pictures only
+        internal void Sample(float part){total=6900000000;done=(long)(part*total);Detail="24,8 MB/s  \u00B7  noch etwa 3 Minuten";} // for pictures only
         long from;volatile string busy=null;
         // What happened and when, for the entry "Protokoll öffnen".
         public static string LogFile(string folder){return Path.Combine(folder,"Protokoll.txt");}
         void Note(string text){try{File.AppendAllText(LogFile(folder),DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")+"  "+text+Environment.NewLine,Encoding.UTF8);}catch(IOException){}catch(UnauthorizedAccessException){}}
+        // The folder belongs to the administrators, but everybody at this PC may read what happened.
+        void Readable(){try{string f=LogFile(folder);var s=File.GetAccessControl(f);s.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid,null),FileSystemRights.Read,AccessControlType.Allow));File.SetAccessControl(f,s);}catch(IOException){}catch(UnauthorizedAccessException){}}
+        // Free space the way from Microsoft still needs on this drive.
+        public static long Needed(string folder){
+            if(File.Exists(Path.Combine(folder,"Windows\\Quelle.txt"))&&File.Exists(Path.Combine(folder,"Microsoft\\Quelle.txt")))return 2000000000;
+            long have=0;foreach(string n in new[]{"Windows.esd","Windows.esd.teil"}){var i=new FileInfo(Path.Combine(folder,n));if(i.Exists)have=Math.Max(have,i.Length);}return Math.Max(18000000000,25000000000-have);
+        }
         void Begin(int step,long all,long already){Check();if(Step!=step&&all>1)Note(Steps[step]);Step=step;Interlocked.Exchange(ref done,already);from=already;Interlocked.Exchange(ref total,all);clock.Reset();clock.Start();}
         void Add(long n){Interlocked.Add(ref done,n);Check();}
         void Check(){if(Cancel)throw new Stopped();}
 
         public void Run(){
             try{
-                Folder();Note("--------------------");Note("Start auf "+Environment.OSVersion.VersionString);Note("Stick: "+stick.Text+", Nummer "+stick.Number+", "+stick.Note);Note("Windows: "+(iso==null?"wird bei Microsoft geladen":iso+" ("+Units.Text(new FileInfo(iso).Length)+")")+(extra!=null?", Zusatzdatei: "+extra:""));Begin(0,1,0);string root=null;
+                Folder();Note("--------------------");Readable();Note("Start auf "+Environment.OSVersion.VersionString);Note("Stick: "+stick.Text+", Nummer "+stick.Number+", "+stick.Note);Note("Windows: "+(iso==null?"wird bei Microsoft geladen":iso+" ("+Units.Text(new FileInfo(iso).Length)+")")+(extra!=null?", Zusatzdatei: "+extra:""));Begin(0,1,0);string root=null;
                 if(iso!=null){Detail="Die Windows-Datei wird geöffnet";root=Mount();}
                 if(root!=null)foreach(string need in new[]{"sources\\boot.wim","efi\\boot\\bootx64.efi"})if(!File.Exists(root+need))throw new Problem("In dieser ISO-Datei fehlt "+need+". Sie ist keine Windows-Installation.");
                 whole=root!=null&&File.Exists(root+"ModernSetup\\media.tag");if(whole)Note("Die Datei ist bereits ein fertiges Crystal OS.");
@@ -409,23 +418,35 @@ namespace DarkCrystal {
         int page=0;int hover=0,press=0; // pages: 0 choose, 1 confirm, 2 work, 3 done, 4 problem
         volatile List<Stick> sticks=null;Stick chosen=null;volatile string iso=null,extra=null;volatile string latest="Neueste Version wird gesucht …";volatile bool reachable=false;
         Writer writer;float shown=0;DateTime sure=DateTime.MinValue;bool removed=false;volatile bool looking=false;DateTime looked=DateTime.MinValue;
+        volatile string space=null;readonly Stopwatch work=new Stopwatch();int before=0;double since=-9;
         const int Next=1,Back=2,Pick=3,Stop=4,Remove=5,Get=6,Log=7,Row=100;
-        [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]static extern bool SetProcessDPIAware();[DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern int SetCurrentProcessExplicitAppUserModelID(string id);
         [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int how);
         [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr h,int what,ref int value,int size);
         [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint flags);
 
-        public static void Start(string source){SetProcessDPIAware();Application.EnableVisualStyles();Application.Run(new UsbWindow(source,false));}
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string kind,string title);
+        [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr h);
+        const string Title="Crystal OS \u00B7 USB-Stick erstellen";
+        public static void Start(string source){
+            SetProcessDPIAware();SetCurrentProcessExplicitAppUserModelID("CrystalOS.Usb");Application.EnableVisualStyles();bool first; // own place in the taskbar, not that of PowerShell
+            // Two of them would work in the same folder. The second start shows the window that is already there.
+            using(var one=new Mutex(true,"Global\\CrystalOS-USB",out first)){
+                if(!first){IntPtr h=FindWindow(null,Title);if(h!=IntPtr.Zero){ShowWindow(h,9);SetForegroundWindow(h);}return;}
+                Application.Run(new UsbWindow(source,false));
+            }
+        }
         UsbWindow(string source,bool preview){
             this.source=source;this.preview=preview;folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"CrystalOS-USB");
             using(var g=CreateGraphics())zoom=preview?1:g.DpiX/96f;var area=Screen.PrimaryScreen.WorkingArea;zoom=Math.Min(zoom,Math.Min(area.Width/980f,area.Height/620f));if(preview)zoom=1;
-            Text="Crystal OS · USB-Stick erstellen";BackColor=Look.Back;ForeColor=Look.Ink;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;ShowIcon=false;AutoScaleMode=AutoScaleMode.None;
+            Text=Title;BackColor=Look.Back;ForeColor=Look.Ink;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;Icon=Badge();AutoScaleMode=AutoScaleMode.None;
             ClientSize=new Size((int)(960*zoom),(int)(560*zoom));SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint,true);
             if(preview)return;
             timer.Tick+=(s,e)=>Tick();timer.Start();
         }
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);int on=1;DwmSetWindowAttribute(Handle,20,ref on,4);int back=Look.Back.R|Look.Back.G<<8|Look.Back.B<<16;DwmSetWindowAttribute(Handle,35,ref back,4);}
-        protected override void OnShown(EventArgs e){base.OnShown(e);if(preview)return;ShowWindow(Handle,5);Activate();} // PowerShell was started hidden; Windows hands that on to the first window
+        protected override void OnShown(EventArgs e){base.OnShown(e);if(preview)return;ShowWindow(Handle,5);TopMost=true;Activate();TopMost=false;} // PowerShell was started hidden; Windows hands that on to the first window
         volatile bool asking=false;DateTime asked=DateTime.MinValue;
         void Tick(){
             // Asked again until there is an answer: the network may come later than this window.
@@ -435,11 +456,12 @@ namespace DarkCrystal {
             if(page<2&&!looking&&(DateTime.UtcNow-looked).TotalSeconds>2){
                 looking=true;ThreadPool.QueueUserWorkItem(o=>{try{sticks=Sticks.Find();Search();}catch(Exception){if(sticks==null)sticks=new List<Stick>();}finally{looked=DateTime.UtcNow;looking=false;}});
             }
+            if(page!=before){before=page;since=clock.Elapsed.TotalSeconds;}
             var list=sticks;
             if(page<2&&chosen!=null&&list!=null){var same=list.FirstOrDefault(s=>s.Number==chosen.Number&&s.Id==chosen.Id&&s.Size==chosen.Size);if(same==null){chosen=null;page=0;}else chosen=same;}
             if(page==2){
                 shown+=(writer.Whole-shown)*.12f;
-                if(writer.Finished||writer.Error!=null&&!running){page=writer.Finished?3:4;SetThreadExecutionState(0x80000000);}
+                if(writer.Finished||writer.Error!=null&&!running){page=writer.Finished?3:4;work.Stop();SetThreadExecutionState(0x80000000);}
             }
             Invalidate();
         }
@@ -449,21 +471,23 @@ namespace DarkCrystal {
         void Search(){
             try{
                 string found=null;foreach(string d in new[]{iso==null?null:Path.GetDirectoryName(iso),Downloads})if(d!=null&&found==null&&File.Exists(Path.Combine(d,"CrystalOS-Zusatz.zip")))found=Path.Combine(d,"CrystalOS-Zusatz.zip");extra=found;
+                var d2=new DriveInfo(Path.GetPathRoot(folder));long need=iso==null?Writer.Needed(folder):0;
+                space=d2.AvailableFreeSpace<need?"Auf Laufwerk "+d2.Name.Substring(0,2)+" fehlt Platz: "+Units.Text(need)+" nötig, "+Units.Text(d2.AvailableFreeSpace)+" frei":null;
             }catch(IOException){}catch(UnauthorizedAccessException){} // still being written
         }
-        bool Ready{get{return chosen!=null;}}
+        bool Ready{get{return chosen!=null&&space==null;}}
         void Do(int id){
             if(id>=Row){var list=sticks;if(list!=null&&id-Row<list.Count)chosen=list[id-Row];return;}
-            if(id==Pick){using(var d=new OpenFileDialog{Title="Windows-11-ISO wählen",Filter="ISO-Datei|*.iso"})if(d.ShowDialog(this)==DialogResult.OK)iso=d.FileName;return;}
+            if(id==Pick){using(var d=new OpenFileDialog{Title="Windows-11-ISO wählen",Filter="ISO-Datei|*.iso"})if(d.ShowDialog(this)==DialogResult.OK){iso=d.FileName;space=null;}return;}
             if(id==Back){page=0;return;}
             if(id==Log){string log=Writer.LogFile(folder);if(File.Exists(log))Process.Start("notepad.exe","\""+log+"\"");return;}
-            if(id==Get){iso=null;return;}
+            if(id==Get){iso=null;looked=DateTime.MinValue;return;}
             if(id==Remove){try{foreach(string d in Directory.GetDirectories(folder))Directory.Delete(d,true);foreach(string f in Directory.GetFiles(folder))if(f!=Writer.LogFile(folder))File.Delete(f);removed=true;}catch(IOException){}catch(UnauthorizedAccessException){}return;}
             if(id==Stop){if((DateTime.UtcNow-sure).TotalSeconds<5)writer.Cancel=true;else sure=DateTime.UtcNow;return;}
             if(id!=Next)return;
             if(page==0){if(Ready)page=1;}
             else if(page==1){
-                shown=0;writer=new Writer(source,iso,extra,chosen,folder);page=2;running=true;SetThreadExecutionState(0x80000001); // the PC must not go to sleep now
+                shown=0;writer=new Writer(source,iso,extra,chosen,folder);page=2;running=true;work.Restart();SetThreadExecutionState(0x80000001); // the PC must not go to sleep now
                 var t=new Thread(()=>{writer.Run();running=false;}){IsBackground=true};t.Start();
             }
             else if(page==3)Close();
@@ -475,9 +499,9 @@ namespace DarkCrystal {
         }
 
         RectangleF Area(int id){
-            if(id>=Row)return new RectangleF(520,112+(id-Row)*66,392,58);
-            if(id==Next)return new RectangleF(692,484,220,44);if(id==Back||id==Stop)return new RectangleF(520,484,160,44);
-            if(id==Pick||id==Log)return new RectangleF(520,424,392,30);return new RectangleF(520,484,160,44);
+            if(id>=Row)return new RectangleF(508,146+(id-Row)*66,408,60);
+            if(id==Next)return new RectangleF(708,492,220,44);
+            if(id==Pick||id==Log)return new RectangleF(520,424,230,32);return new RectangleF(496,492,180,44);
         }
         IEnumerable<int> Ids(){
             if(page==0){var l=sticks;if(l!=null)for(int i=0;i<Math.Min(4,l.Count);i++)yield return Row+i;yield return Pick;if(iso!=null)yield return Get;if(Ready)yield return Next;}
@@ -500,68 +524,124 @@ namespace DarkCrystal {
             return base.ProcessCmdKey(ref m,k);
         }
 
+        static readonly Color Card=Color.FromArgb(19,19,22),Edge=Color.FromArgb(40,39,41),Lit=Color.FromArgb(34,31,28),Dim=Color.FromArgb(74,74,81);
+        static GraphicsPath Round(RectangleF r,float radius){float d=radius*2;var p=new GraphicsPath();p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}
+        static void Fill(Graphics g,RectangleF r,float radius,Color fill,Color edge){using(var p=Round(r,radius)){using(var b=new SolidBrush(fill))g.FillPath(b,p);if(edge.A>0)using(var pen=new Pen(edge,1))g.DrawPath(pen,p);}}
+        static void Bar(Graphics g,float x,float y,float w,float part,Color color){Fill(g,new RectangleF(x,y,w,3),1.5f,Color.FromArgb(50,50,55),Color.Transparent);if(part>0)Fill(g,new RectangleF(x,y,Math.Max(3.1f,w*Math.Min(1,part)),3),1.5f,color,Color.Transparent);}
+        static void Tick(Graphics g,float x,float y,float size,float width,Color color){using(var pen=new Pen(color,width){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})g.DrawLines(pen,new[]{new PointF(x-size,y+size*.05f),new PointF(x-size*.3f,y+size*.72f),new PointF(x+size,y-size*.68f)});}
+        static void Plug(Graphics g,float x,float y,Color color){
+            using(var pen=new Pen(color,1.6f)){using(var p=Round(new RectangleF(x-8,y-5,16,19),3.5f))g.DrawPath(pen,p);g.DrawRectangle(pen,x-5,y-13,10,8);}
+            using(var b=new SolidBrush(color)){g.FillRectangle(b,x-3,y-10,2,2.4f);g.FillRectangle(b,x+1,y-10,2,2.4f);}
+        }
+        // The ring as the icon of the window; otherwise the taskbar shows the one of PowerShell.
+        static Icon Badge(){
+            using(var b=new Bitmap(64,64))using(var g=Graphics.FromImage(b)){
+                g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Color.Transparent);Look.Dot(g,32,32,31,Look.Back);
+                using(var pen=new Pen(Look.Light,6))g.DrawEllipse(pen,10,10,44,44);Look.Dot(g,32,10,7,Look.Spark);
+                IntPtr h=b.GetHicon();try{using(var i=Icon.FromHandle(h))return (Icon)i.Clone();}finally{DestroyIcon(h);}
+            }
+        }
         void Pill(Graphics g,int id,string text,bool on){
-            var r=Area(id);float d=r.Height;using(var path=new GraphicsPath()){path.AddArc(r.X,r.Y,d,d,90,180);path.AddArc(r.Right-d,r.Y,d,d,270,180);path.CloseFigure();
-                Color c=!on?Look.Rest:press==id?Look.Blend(Look.Light,Look.Back,.18f):hover==id?Look.Spark:Look.Light;using(var b=new SolidBrush(c))g.FillPath(b,path);}
+            var r=Area(id);if(on&&hover==id&&press!=id)Look.Glow(g,r.X+r.Width/2,r.Y+r.Height/2,r.Width*.62f,Look.Light,.16f);
+            Color c=!on?Color.FromArgb(32,32,36):press==id?Look.Blend(Look.Light,Look.Back,.18f):hover==id?Look.Spark:Look.Light;
+            if(page==1&&on)c=press==id?Look.Blend(Look.Danger,Look.Back,.18f):hover==id?Look.Blend(Look.Danger,Color.White,.25f):Look.Danger;
+            Fill(g,r,r.Height/2,c,Color.Transparent);
             Look.Text(g,text,"Segoe UI Semibold",15,on?Look.Back:Look.Quiet,new RectangleF(r.X,r.Y-1,r.Width,r.Height),StringAlignment.Center,false);
         }
-        void Words(Graphics g,int id,string text){Look.Text(g,text,"Segoe UI",15,hover==id?Look.Light:Look.Soft,Area(id),StringAlignment.Near,false);}
-        void Ring(Graphics g,string word,string heading,string text,float turn,float tail,Color color){
-            const float cx=248,cy=212,r=132;float pulse=.5f+.5f*(float)Math.Sin(clock.Elapsed.TotalSeconds*2*Math.PI/3.6);
-            Look.SparkRing(g,cx,cy,r,turn,tail,color,pulse);
-            Look.Text(g,word,"Segoe UI Light",word.Length>8?34:46,Look.Ink,new RectangleF(cx-r,cy-r-4,r*2,r*2),StringAlignment.Center,false);
-            Look.Text(g,heading,"Segoe UI Semibold",20,color==Look.Danger?Look.Danger:Look.Ink,new RectangleF(28,404,440,30),StringAlignment.Center,false);
-            Look.Text(g,text,"Segoe UI",15,Look.Quiet,new RectangleF(48,440,400,90),StringAlignment.Center,true);
+        // The quiet second button.
+        void Ghost(Graphics g,int id,string text){
+            var r=Area(id);Fill(g,r,r.Height/2,hover==id?Color.FromArgb(26,26,30):Look.Back,hover==id?Look.Blend(Edge,Look.Light,.45f):Color.FromArgb(52,51,54));
+            Look.Text(g,text,"Segoe UI",15,hover==id?Look.Light:Look.Soft,new RectangleF(r.X,r.Y-1,r.Width,r.Height),StringAlignment.Center,false);
         }
-        protected override void OnPaint(PaintEventArgs e){Graphics g=e.Graphics;Show(g);if(page>1)Words(g,Log,"Protokoll öffnen");}
+        void Words(Graphics g,int id,string text){Look.Text(g,text,"Segoe UI",14,hover==id?Look.Light:Look.Soft,Area(id),StringAlignment.Near,false);}
+        void Title2(Graphics g,string text,string note,Color color){Look.Text(g,text,"Segoe UI Semibold",20,Look.Ink,new RectangleF(520,88,384,30),StringAlignment.Near,false);Look.Text(g,note,"Segoe UI",14,color,new RectangleF(520,116,384,22),StringAlignment.Near,false);}
+        static void Line(Graphics g){using(var pen=new Pen(Edge,1))g.DrawLine(pen,520,414,904,414);}
+        void Ring(Graphics g,string word,string heading,string text,float turn,float tail,Color color){
+            const float cx=248,cy=222,r=126;float pulse=.5f+.5f*(float)Math.Sin(clock.Elapsed.TotalSeconds*2*Math.PI/3.6);
+            Look.SparkRing(g,cx,cy,r,turn,tail,color,pulse);
+            // Fine marks around it, bright where the light has just been.
+            for(int i=0;i<72;i++){
+                float behind=turn-i/72f;behind-=(float)Math.Floor(behind);float lit=behind<=tail?(tail>.9f?1:1-behind/tail):0;double a=i/72.0*2*Math.PI;float sx=(float)Math.Sin(a),sy=(float)-Math.Cos(a);
+                using(var pen=new Pen(Look.Blend(Color.FromArgb(40,40,44),color,lit*.75f),1.3f))g.DrawLine(pen,cx+sx*(r+17),cy+sy*(r+17),cx+sx*(r+(i%6==0?25:21)),cy+sy*(r+(i%6==0?25:21)));
+            }
+            if(word=="")Tick(g,cx,cy+2,34,5,Look.Light);else Look.Text(g,word,"Segoe UI Light",word.Length>8?34:46,Look.Ink,new RectangleF(cx-r,cy-r-4,r*2,r*2),StringAlignment.Center,false);
+            Look.Text(g,heading,"Segoe UI Semibold",20,color==Look.Danger?Look.Danger:Look.Ink,new RectangleF(28,406,440,30),StringAlignment.Center,false);
+            Look.Text(g,text,"Segoe UI",14,Look.Quiet,new RectangleF(38,442,420,90),StringAlignment.Center,true);
+        }
+        static readonly string[] Way={"Auswählen","Bestätigen","Erstellen","Fertig"};
+        void Head(Graphics g){
+            using(var pen=new Pen(Look.Light,2))g.DrawEllipse(pen,33,27,15,15);Look.Dot(g,40.5f,27,2.6f,Look.Spark);Look.Text(g,"Crystal OS","Segoe UI Semibold",14,Look.Soft,new RectangleF(58,23,200,22),StringAlignment.Near,false);
+            int at=page==4?2:page;for(int i=0;i<4;i++){float x=496+i*110;bool now=i==at;Color c=page==4&&now||page==1&&now?Look.Danger:i<=at?Look.Light:Dim;Look.Text(g,Way[i],now?"Segoe UI Semibold":"Segoe UI",13,now?Look.Ink:Look.Quiet,new RectangleF(x,20,102,20),StringAlignment.Near,false);Bar(g,x,45,102,i<=at?1:0,c);}
+        }
+        protected override void OnPaint(PaintEventArgs e){Show(e.Graphics);}
         void Show(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.Clear(Look.Back);g.ScaleTransform(zoom,zoom);
-            float spin=(float)(clock.Elapsed.TotalSeconds%4.2/4.2);
+            float spin=(float)(clock.Elapsed.TotalSeconds%4.2/4.2);var card=new RectangleF(496,68,432,400);
+            if(page==0)Ring(g,"USB","Crystal OS auf einen USB-Stick",latest+"\n"+(iso==null?"Windows 11 kommt direkt von Microsoft":Path.GetFileName(iso))+(extra!=null?"\nmit deiner Zusatzdatei":""),spin,.34f,Look.Light);
+            else if(page==1)Ring(g,"Achtung","Alles auf dem Stick wird gelöscht","Das lässt sich nicht rückgängig machen.",.62f,.34f,Look.Danger);
+            else if(page==2){int step=writer==null?0:writer.Step;Ring(g,(int)(shown*100)+" %",step<0?"Gleich geht es los":Writer.Steps[step],writer==null?"":writer.Rate,shown,Math.Max(.002f,shown),Look.Light);}
+            else if(page==3)Ring(g,"","Der USB-Stick ist bereit","Alle Dateien wurden zurückgelesen und stimmen.",.999f,.999f,Look.Light);
+            else Ring(g,"Stopp","Es hat nicht geklappt","Es geht dort weiter, wo es aufgehört hat.",.62f,.34f,Look.Danger);
+            Head(g);Fill(g,card,18,Card,page==1||page==4?Look.Blend(Edge,Look.Danger,.35f):Edge);Inside(g);
+            // A new page comes softly out of the card.
+            double age=preview?1:(clock.Elapsed.TotalSeconds-since)/.32;if(age<1)Fill(g,new RectangleF(498,70,428,396),16,Color.FromArgb((int)(255*Math.Pow(1-Math.Max(0,age),2)),Card),Color.Transparent);
+            Foot(g);
+        }
+        void Foot(Graphics g){
+            if(page==0){if(iso!=null)Ghost(g,Get,"Doch automatisch");Pill(g,Next,"Weiter",Ready);}
+            else if(page==1){Ghost(g,Back,"Zurück");Pill(g,Next,"Löschen und erstellen",true);}
+            else if(page==2)Ghost(g,Stop,writer!=null&&writer.Cancel?"Wird abgebrochen …":(DateTime.UtcNow-sure).TotalSeconds<5?"Wirklich abbrechen?":"Abbrechen");
+            else if(page==3){if(writer==null||!writer.Whole1)if(removed)Look.Text(g,"Gelöscht","Segoe UI",15,Look.Quiet,Area(Remove),StringAlignment.Center,false);else Ghost(g,Remove,"Geladenes löschen");Pill(g,Next,"Schließen",true);}
+            else Pill(g,Next,"Noch einmal",true);
+        }
+        void Inside(Graphics g){
             if(page==0){
-                Ring(g,"USB","Crystal OS auf einen USB-Stick",latest+"\n"+(iso==null?"Windows 11 kommt direkt von Microsoft":Path.GetFileName(iso))+(extra!=null?"\nmit deiner Zusatzdatei":""),spin,.34f,Look.Light);
-                Look.Text(g,"Welcher Stick?","Segoe UI Semibold",20,Look.Ink,new RectangleF(520,48,392,30),StringAlignment.Near,false);
-                Look.Text(g,"Mindestens 16 GB","Segoe UI",14,Look.Quiet,new RectangleF(520,78,392,22),StringAlignment.Near,false);
-                var l=sticks;
-                if(l==null||l.Count==0)Look.Text(g,l==null?"Sticks werden gesucht …":"Kein passender USB-Stick gefunden. Steck einen ein, er erscheint hier von selbst.","Segoe UI",15,Look.Soft,new RectangleF(520,124,380,60),StringAlignment.Near,true);
-                else for(int i=0;i<Math.Min(4,l.Count);i++){
-                    var r=Area(Row+i);bool on=chosen!=null&&chosen.Number==l[i].Number;
-                    if(on||hover==Row+i)using(var b=new SolidBrush(on?Color.FromArgb(30,28,26):Color.FromArgb(20,20,23)))g.FillRectangle(b,r);
-                    if(on)Look.Glow(g,r.X+22,r.Y+29,18,Look.Light,.5f);
-                    Look.Dot(g,r.X+22,r.Y+29,on?6:4,on?Look.Spark:Color.FromArgb(92,92,98));
-                    Look.Text(g,l[i].Text,on?"Segoe UI Semibold":"Segoe UI",16,on?Look.Ink:Look.Soft,new RectangleF(r.X+48,r.Y+7,r.Width-56,24),StringAlignment.Near,false);
-                    Look.Text(g,l[i].Note,"Segoe UI",13,Look.Quiet,new RectangleF(r.X+48,r.Y+31,r.Width-56,20),StringAlignment.Near,false);
+                var l=sticks;string no=space;Title2(g,"Welcher Stick?",no!=null?no:l!=null&&l.Count>4?"Weitere Sticks bitte abziehen, damit die Wahl eindeutig bleibt.":"Mindestens 16 GB. Der Inhalt wird später gelöscht.",no!=null?Look.Danger:Look.Quiet);
+                if(l==null||l.Count==0){
+                    float wave=.35f+.3f*(float)Math.Sin(clock.Elapsed.TotalSeconds*2.2);Look.Glow(g,712,236,64,Look.Light,.22f*wave+.05f);g.TranslateTransform(712,236);g.ScaleTransform(1.7f,1.7f);Plug(g,0,0,Look.Blend(Look.Quiet,Look.Light,wave));g.ScaleTransform(1/1.7f,1/1.7f);g.TranslateTransform(-712,-236);
+                    Look.Text(g,l==null?"Sticks werden gesucht …":"Steck einen USB-Stick ein","Segoe UI Semibold",16,Look.Ink,new RectangleF(520,292,384,26),StringAlignment.Center,false);if(l!=null)Look.Text(g,"Er erscheint hier von selbst.","Segoe UI",14,Look.Quiet,new RectangleF(520,318,384,24),StringAlignment.Center,false);
+                }else for(int i=0;i<Math.Min(4,l.Count);i++){
+                    var r=Area(Row+i);bool on=chosen!=null&&chosen.Number==l[i].Number,over=hover==Row+i;
+                    Fill(g,r,12,on?Lit:over?Color.FromArgb(27,27,31):Card,on?Look.Blend(Edge,Look.Light,.6f):over?Edge:Color.Transparent);
+                    Plug(g,r.X+28,r.Y+29,on?Look.Light:Look.Quiet);
+                    Look.Text(g,l[i].Name,on?"Segoe UI Semibold":"Segoe UI",16,on?Look.Ink:Look.Soft,new RectangleF(r.X+56,r.Y+6,r.Width-150,24),StringAlignment.Near,false);
+                    Look.Text(g,Units.Text(l[i].Size),"Segoe UI Semibold",15,on?Look.Light:Look.Soft,new RectangleF(r.Right-104,r.Y+6,88,24),StringAlignment.Far,false);
+                    Look.Text(g,l[i].Note,"Segoe UI",13,Look.Quiet,new RectangleF(r.X+56,r.Y+28,r.Width-72,18),StringAlignment.Near,false);
+                    Bar(g,r.X+56,r.Y+50,r.Width-72,l[i].Size>0?l[i].Used/(float)l[i].Size:0,on?Look.Light:Look.Quiet);
                 }
-                if(l!=null&&l.Count>4)Look.Text(g,"Weitere Sticks bitte abziehen, damit die Wahl eindeutig bleibt.","Segoe UI",13,Look.Quiet,new RectangleF(520,384,392,22),StringAlignment.Near,false);
-                Words(g,Pick,iso==null?"Eigene Windows-ISO verwenden":"Andere ISO-Datei wählen");if(iso!=null)Words(g,Get,"Doch automatisch");Pill(g,Next,"Weiter",Ready);
+                Line(g);Words(g,Pick,iso==null?"Eigene Windows-ISO verwenden":"Andere ISO-Datei wählen");
             }else if(page==1&&chosen!=null){
-                Ring(g,"Achtung","Alles auf dem Stick wird gelöscht","Das lässt sich nicht rückgängig machen.",.62f,.34f,Look.Danger);
-                Look.Text(g,"Dieser Stick wird gelöscht","Segoe UI Semibold",20,Look.Ink,new RectangleF(520,96,392,30),StringAlignment.Near,false);
-                Look.Text(g,chosen.Text,"Segoe UI Light",26,Look.Ink,new RectangleF(520,142,392,40),StringAlignment.Near,false);
-                Look.Text(g,chosen.Note,"Segoe UI",15,Look.Soft,new RectangleF(520,186,392,24),StringAlignment.Near,false);
-                Look.Text(g,"Danach startet jeder PC mit UEFI davon und richtet Crystal OS ein. Der Stick hat dann ein Laufwerk mit höchstens 32 GB.","Segoe UI",15,Look.Quiet,new RectangleF(520,236,380,80),StringAlignment.Near,true);
-                Words(g,Back,"Zurück");Pill(g,Next,"Löschen und erstellen",true);
+                Title2(g,"Dieser Stick wird gelöscht","Bitte noch einmal genau hinsehen.",Look.Quiet);Fill(g,new RectangleF(508,152,408,84),12,Color.FromArgb(38,26,24),Look.Blend(Edge,Look.Danger,.5f));
+                g.TranslateTransform(544,195);g.ScaleTransform(1.3f,1.3f);Plug(g,0,0,Look.Danger);g.ScaleTransform(1/1.3f,1/1.3f);g.TranslateTransform(-544,-195);
+                Look.Text(g,chosen.Name,"Segoe UI Semibold",19,Look.Ink,new RectangleF(580,166,320,28),StringAlignment.Near,false);Look.Text(g,Units.Text(chosen.Size)+"  ·  "+chosen.Note,"Segoe UI",14,Look.Soft,new RectangleF(580,196,326,22),StringAlignment.Near,false);
+                string[] t={"Der Stick startet danach jeden PC mit UEFI","Er richtet dort Crystal OS ein","Er hat ein Laufwerk mit höchstens 32 GB"};
+                for(int i=0;i<t.Length;i++){Look.Dot(g,528,270+i*34,3,Look.Light);Look.Text(g,t[i],"Segoe UI",15,Look.Soft,new RectangleF(546,256+i*34,360,28),StringAlignment.Near,false);}
             }else if(page==2){
-                int step=writer==null?0:writer.Step;Ring(g,(int)(shown*100)+" %",step<0?"Gleich geht es los":Writer.Steps[step],writer==null?"":writer.Rate,shown,Math.Max(.002f,shown),Look.Light);
-                int y=112;for(int i=0;i<Writer.Steps.Length;i++){
+                int step=writer==null?0:writer.Step,count=0;for(int i=0;i<Writer.Steps.Length;i++)if(writer==null||!writer.Skips(i))count++;
+                int y=106;using(var pen=new Pen(Color.FromArgb(48,48,53),2))g.DrawLine(pen,532,y,532,y+(count-1)*44);bool first=true;
+                for(int i=0;i<Writer.Steps.Length;i++){
                     if(writer!=null&&writer.Skips(i))continue;bool now=i==step,past=i<step;
-                    if(now)Look.Glow(g,532,y,20,Look.Light,.55f);Look.Dot(g,532,y,now?5:past?4:3,now?Look.Spark:past?Look.Light:Color.FromArgb(74,74,81));
-                    Look.Text(g,Writer.Steps[i],now?"Segoe UI Semibold":"Segoe UI",now?18:16,now?Look.Ink:past?Look.Soft:Look.Quiet,new RectangleF(560,y-14,250,28),StringAlignment.Near,false);
-                    Look.Text(g,past?"fertig":now&&writer!=null?(int)(writer.Part*100)+" %":"","Segoe UI",14,now?Look.Light:Look.Quiet,new RectangleF(812,y-14,100,28),StringAlignment.Far,false);y+=46;
+                    if((past||now)&&!first)using(var pen=new Pen(Look.Blend(Card,Look.Light,.7f),2))g.DrawLine(pen,532,y-44,532,y);first=false;y+=44;
                 }
-                bool ask=(DateTime.UtcNow-sure).TotalSeconds<5;Words(g,Stop,writer!=null&&writer.Cancel?"Wird abgebrochen …":ask?"Wirklich abbrechen?":"Abbrechen");
+                y=106;for(int i=0;i<Writer.Steps.Length;i++){
+                    if(writer!=null&&writer.Skips(i))continue;bool now=i==step,past=i<step;
+                    if(now){Look.Glow(g,532,y,24,Look.Light,.5f);Look.Dot(g,532,y,8,Look.Light);Look.Dot(g,532,y,4,Look.Spark);}
+                    else if(past){Look.Dot(g,532,y,9,Look.Light);Tick(g,532,y,4,1.8f,Look.Back);}
+                    else{Look.Dot(g,532,y,8,Color.FromArgb(48,48,53));Look.Dot(g,532,y,6,Card);}
+                    Look.Text(g,Writer.Steps[i],now?"Segoe UI Semibold":"Segoe UI",now?17:15,now?Look.Ink:past?Look.Soft:Look.Quiet,new RectangleF(558,y-(now?17:14),250,28),StringAlignment.Near,false);
+                    if(now&&writer!=null){Look.Text(g,(int)(writer.Part*100)+" %","Segoe UI Semibold",14,Look.Light,new RectangleF(804,y-17,100,28),StringAlignment.Far,false);Bar(g,558,y+13,346,writer.Part,Look.Light);}
+                    y+=44;
+                }
+                Line(g);int min=(int)work.Elapsed.TotalMinutes;Look.Text(g,min<1?"gerade gestartet":"läuft seit "+min+(min==1?" Minute":" Minuten"),"Segoe UI",13,Look.Quiet,new RectangleF(740,424,164,32),StringAlignment.Far,false);
             }else if(page==3){
-                Ring(g,"Fertig","Der USB-Stick ist bereit","Alle Dateien wurden zurückgelesen und stimmen.",.999f,.999f,Look.Light);
-                Look.Text(g,"So geht es weiter","Segoe UI Semibold",20,Look.Ink,new RectangleF(520,96,392,30),StringAlignment.Near,false);
+                Title2(g,"So geht es weiter","Den Stick kannst du jetzt abziehen.",Look.Quiet);
                 string[] t={"Stick in den PC stecken, der neu eingerichtet wird","Beim Einschalten F12, F11, F8 oder Esc drücken","Den USB-Stick auswählen","Crystal OS führt durch den Rest"};
-                for(int i=0;i<t.Length;i++){Look.Text(g,(i+1).ToString(),"Segoe UI Light",24,Look.Light,new RectangleF(520,142+i*52,30,34),StringAlignment.Near,false);Look.Text(g,t[i],"Segoe UI",15,Look.Soft,new RectangleF(556,142+i*52,360,34),StringAlignment.Near,false);}
-                if(writer==null||!writer.Whole1)if(removed)Look.Text(g,"Gelöscht","Segoe UI",15,Look.Quiet,Area(Remove),StringAlignment.Near,false);else Words(g,Remove,"Geladenes löschen");
-                Pill(g,Next,"Schließen",true);
-            }else{
-                Ring(g,"Stopp","Es hat nicht geklappt","",.62f,.34f,Look.Danger);
-                Look.Text(g,"Was passiert ist","Segoe UI Semibold",20,Look.Ink,new RectangleF(520,96,392,30),StringAlignment.Near,false);
-                Look.Text(g,writer==null?"Der Stick hat Daten falsch gespeichert (sources\\boot.wim). Er ist wahrscheinlich defekt.":writer.Error,"Segoe UI",15,Look.Soft,new RectangleF(520,140,390,260),StringAlignment.Near,true);
-                Pill(g,Next,"Noch einmal",true);
+                for(int i=0;i<t.Length;i++){float y=176+i*58;Look.Dot(g,534,y,15,Lit);using(var pen=new Pen(Look.Blend(Edge,Look.Light,.5f),1))g.DrawEllipse(pen,519,y-15,30,30);Look.Text(g,(i+1).ToString(),"Segoe UI Semibold",14,Look.Light,new RectangleF(519,y-16,30,30),StringAlignment.Center,false);Look.Text(g,t[i],"Segoe UI",15,Look.Soft,new RectangleF(564,y-15,350,30),StringAlignment.Near,false);}
+            }else if(page==4){
+                Title2(g,"Was passiert ist","Genaueres steht im Protokoll.",Look.Quiet);
+                Look.Text(g,writer==null?"Der Stick hat Daten falsch gespeichert (sources\\boot.wim). Er ist wahrscheinlich defekt.":writer.Error,"Segoe UI",15,Look.Soft,new RectangleF(520,156,384,250),StringAlignment.Near,true);
             }
+            if(page>1){if(page!=2)Line(g);Words(g,Log,"Protokoll öffnen");}
         }
         // Pictures and checks without touching any disk.
         public static void Picture(string file,int page){
@@ -569,6 +649,7 @@ namespace DarkCrystal {
                 w.sticks=new List<Stick>{new Stick{Number=3,Name="SanDisk Ultra",Id="a",Letters="F:",Size=61530439680,Used=26400000000},new Stick{Number=4,Name="Kingston DataTraveler",Id="b",Letters="G:",Size=31000000000}};
                 w.chosen=w.sticks[0];w.latest="Version 2026-12-26  ·  31 MB";w.reachable=true;w.extra="x";if(file.EndsWith("b.png"))w.iso="D:\\Win11_26H2_German_x64.iso";w.page=page;
                 if(page==2){w.writer=new Writer("",null,"",w.chosen,"");w.writer.Step=5;w.writer.Sample(.46f);w.shown=w.writer.Whole;}
+                if(file.EndsWith("leer.png")){w.sticks.Clear();w.chosen=null;}if(file.EndsWith("platz.png"))w.space="Auf Laufwerk C: fehlt Platz: 25 GB nötig, 9,4 GB frei";
                 using(var g=Graphics.FromImage(b))w.OnPaint(new PaintEventArgs(g,new Rectangle(0,0,960,560)));b.Save(file,ImageFormat.Png);
             }
         }
@@ -576,7 +657,8 @@ namespace DarkCrystal {
             var bad=new List<string>();Action<bool,string> t=(ok,name)=>{if(!ok)bad.Add(name);};
             t(Sticks.Allowed(7,false,false,16000000000),"USB");t(!Sticks.Allowed(7,true,false,16000000000),"Systemlaufwerk");t(!Sticks.Allowed(7,false,true,16000000000),"Startlaufwerk");
             t(!Sticks.Allowed(11,false,false,2000000000000),"SATA");t(!Sticks.Allowed(17,false,false,1000000000000),"NVMe");t(!Sticks.Allowed(7,false,false,8000000000),"zu klein");
-            t(Units.Text(9532342272)=="9,5 GB","Einheit "+Units.Text(9532342272));t(Units.Time(600)=="noch etwa 10 Minuten","Zeit");
+            t(Writer.Needed(Path.Combine(Path.GetTempPath(),"gibt-es-nicht"))==25000000000,"Platzbedarf");using(var i=Badge())t(i.Width>=32,"Symbol");
+            t(Units.Text(9532342272)=="9,5 GB","Einheit "+Units.Text(9532342272));t(Units.Time(600)=="noch etwa 10 Minuten","Zeit");t(Units.Of(2345000000,6200000000)=="2,3 von 6,2 GB","Menge "+Units.Of(2345000000,6200000000));t(Units.Of(0,27500000)=="0,0 von 27,5 MB","Menge "+Units.Of(0,27500000));
             t(Writer.Signer("Valid|CN=Valve Corp., O=Valve Corp., L=Bellevue","Valve Corp."),"Unterschrift");t(!Writer.Signer("Valid|CN=Valve Corp. Fake, O=Nope","Valve Corp."),"falscher Name");t(!Writer.Signer("HashMismatch|O=Valve Corp.","Valve Corp."),"beschädigt");
             return bad.Count==0?"PASS":"FAIL "+string.Join(", ",bad);
         }

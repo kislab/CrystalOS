@@ -11,6 +11,8 @@ LIMIT=4294967295
 say(){ printf '%s\n' "$*"; }
 # Text for JSON: names of drives come from outside.
 clean(){ printf '%s' "$1" | tr -d '"\\\000-\037' | cut -c1-120; }
+# "2,3 von 6,2 GB": both in the unit of the whole.
+amount(){ awk -v n="$1" -v a="$2" 'BEGIN{split("Byte KB MB GB TB",u," ");i=1;if(n>a)n=a;while(a>=1000&&i<5){a/=1000;n/=1000;i++}s=sprintf("%.1f von %.1f",n,a);gsub(/\./,",",s);print s" "u[i]}'; }
 size_text(){ awk -v n="$1" 'BEGIN{split("Byte KB MB GB TB",u," ");i=1;while(n>=1000&&i<5){n/=1000;i++}s=sprintf((i==1||n>=100)?"%.0f":"%.1f",n);sub(/\./,",",s);print s" "u[i]}'; }
 length_of(){ if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 
@@ -44,9 +46,10 @@ note(){ [ -d "$WORK" ] && printf '%s  %s\n' "$(date '+%d.%m.%Y %H:%M:%S')" "$1" 
 open_log(){ [ -f "$WORK/Protokoll.txt" ] && open -e "$WORK/Protokoll.txt"; }
 begin(){ STEP=$1; TOTAL=$2; DONE=$3; FROM=$3; BEGAN=$(date +%s); DETAIL="${4:-}"; show; }
 rate(){
-    local s=$(( $(date +%s) - BEGAN )); [ "$s" -ge 3 ] && [ "$DONE" -gt "$FROM" ] || return 0
+    local s=$(( $(date +%s) - BEGAN )) much; [ "$TOTAL" -gt 1 ] || return 0
+    much="${CURRENT:+$CURRENT  ·  }$(amount "$DONE" "$TOTAL")"; [ "$s" -ge 3 ] && [ "$DONE" -gt "$FROM" ] || { DETAIL=$much; return 0; }
     DETAIL=$(awk -v d=$((DONE-FROM)) -v l=$((TOTAL-DONE)) -v s="$s" 'BEGIN{v=d/s;m=int(l/v/60+.999);if(m<1)m=1;printf "%.1f MB/s  ·  noch etwa %d %s",v/1000000,m,m==1?"Minute":"Minuten"}' | sed 's/\./,/')
-    [ -z "$CURRENT" ] || DETAIL="$CURRENT  ·  $DETAIL"
+    DETAIL="$much  |  $DETAIL" # the window begins a new line there
 }
 stopped(){
     if [ "$WINDOW" = 1 ]; then

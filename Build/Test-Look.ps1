@@ -11,6 +11,7 @@ try{
     $menu=(Get-Item "$root\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32")
     if($menu.GetValueNames() -notcontains '' -or $menu.GetValue('') -ne ''){throw 'Classic context menu needs an existing empty default value'}
     if((Get-ItemProperty "$root\Software\StartIsBack").TaskbarAlpha -ne 0x59){throw 'Taskbar setting missing'}
+    if((Get-ItemProperty "$root\Software\StartIsBack").FrameStyle -ne 0){throw 'Explorer window setting missing'}
     # Changes made by the user survive a second run.
     Set-ItemProperty "$root\Software\StartIsBack" TaskbarAlpha 200
     & "$PSScriptRoot\Set-Look.ps1" -Root $root -SkipLockScreen | Out-Null

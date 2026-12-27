@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $base=Split-Path $PSScriptRoot
 New-Item -ItemType Directory -Path "$base\Logs","$base\State" -Force | Out-Null
 
@@ -16,6 +16,10 @@ try{
         # Early group: the ring should be there before the welcome page of Windows.
         & sc.exe config CrystalStage group= ProfSvc_Group | Out-Null
     }
+    # Windows tells its services in this order that it shuts down, and installs updates in between. Being first keeps the ring on the screen all that time.
+    $control='HKLM:\SYSTEM\CurrentControlSet\Control'
+    $order=@((Get-ItemProperty $control).PreshutdownOrder | Where-Object {$_ -and $_ -ne 'CrystalStage'})
+    Set-ItemProperty -Path $control -Name PreshutdownOrder -Value ([string[]](@('CrystalStage')+$order)) -Type MultiString
 }catch{$_ | Out-String | Set-Content "$base\Logs\Anzeige-Fehler.txt"}
 
 # Keep UAC enabled for Windows/app compatibility, but select the control-panel

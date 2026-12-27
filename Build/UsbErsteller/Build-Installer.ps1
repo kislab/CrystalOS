@@ -32,9 +32,9 @@ $crystalUsb={
     $me=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     # Only administrators may erase a stick. The window needs the PowerShell that comes with Windows.
     if(!$me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $PSVersionTable.PSVersion.Major -ne 5 -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){
-        $what=if($File){'-File "'+$File+'"'}else{'-Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; irm __SELF__ | iex"'}
+        $what=if($File){'-File "'+$File+'"'}else{'-Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072; try{irm __SELF__ | iex}catch{Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show(''Crystal OS konnte nicht geladen werden. Bitte die Internetverbindung pruefen und noch einmal starten. ''+$_.Exception.Message,''Crystal OS'')}"'}
         Write-Host 'Crystal OS wird gestartet. Bitte die Frage von Windows bestaetigen.' -ForegroundColor Yellow
-        try{Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA '+$what)}catch{Write-Host 'Ohne diese Erlaubnis kann kein USB-Stick erstellt werden.' -ForegroundColor Red}
+        try{Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA '+$what);Write-Host 'Das Fenster oeffnet sich in wenigen Sekunden.' -ForegroundColor Yellow}catch{Write-Host 'Ohne diese Erlaubnis kann kein USB-Stick erstellt werden.' -ForegroundColor Red}
         return
     }
     try{
