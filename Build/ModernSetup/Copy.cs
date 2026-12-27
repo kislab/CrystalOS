@@ -83,7 +83,7 @@ namespace DarkCrystal {
                 if(ask){if(j.Hidden){j.Hidden=false;Reveal(j.Window);SetForegroundWindow(j.Window);}continue;}
                 if(!j.Hidden){if(j.Refused)continue;Hide(j);if(!j.Hidden)continue;}
                 if(IsIconic(j.Window))continue; // minimized with the button in the taskbar
-                if(j.Cards.Count==0)j.Cards=new List<Card>{new Card{Window=j.Window,Title="Wird vorbereitet …"}};if(!j.Known&&part>=0)j.Cards[0].Part=part;
+                if(j.Cards.Count==0)j.Cards=new List<Card>{new Card{Window=j.Window,Title="Wird vorbereitet …"}};if(!j.Known&&part>=0){j.Cards[0].Part=part;if(part>0)j.Cards[0].Title="Läuft …";}
                 lock(j)foreach(Card c in j.Cards){if(j.Cancelled!=null){c.Paused=true;c.Line="Wird abgebrochen …";}cards.Add(c);}
             }
             bar.Set(cards);if(jobs.Count==0&&!bar.Visible)timer.Stop();
