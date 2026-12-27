@@ -164,7 +164,7 @@ namespace DarkCrystal {
         // Name in the registry, title, explanation while the mouse is on it. "*" marks the ones that are kept elsewhere.
         static readonly string[] functions={
             "StartMenu|Crystal-OS-Startmenü|Mit Kacheln und Suche. Aus: Es öffnet sich wieder das bisherige Startmenü","CopyBar|Kopier-Leiste|Schmale goldene Leiste beim Kopieren und Verschieben. Aus: Fenster von Windows",
-            "Settings|Eigene Einstellungen|Windows + I und das Zahnrad im Startmenü öffnen das goldene Fenster. Aus: das von Windows","Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
+            "Settings|Eigene Einstellungen|Jeder Weg zu den Einstellungen öffnet zuerst das goldene Fenster. Aus: das von Windows","Menu|Rechtsklick-Menü|Auf dem Desktop und in Ordnern, gehört zum Explorer-Stil. Aus: das Menü von Windows","Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
             "VolumeRing|Lautstärke-Ring|Ersetzt die Leiste von Windows bei den Lautstärke-Tasten","Mixer|Lautstärke je Programm|Strg + Lautstärke-Taste regelt nur das Programm im Vordergrund",
             "ShotNames|Screenshots mit Datum|Windows + Druck speichert in deinen Ordner „Screenshots“","*Saver|Bildschirmschoner|Nach 10 Minuten: der Ring mit Uhrzeit",
             "CamSign|Kamera- und Mikrofon-Hinweis|Oben am Bildschirm steht, wer gerade zugreift","NetWatch|Internet-Hinweis|Meldet, wenn das Internet ausfällt und wieder geht",
@@ -265,7 +265,7 @@ namespace DarkCrystal {
                     if(key=="*Saver")Saver.Set(!now);else if(key=="*Sound"){Desk.Set("Sound",now?0:1);if(!now)Chime();}else if(key=="*Klang"){Sounds.Set(Registry.CurrentUser,!now);if(!now)Sounds.Play("Meldung");}else{Desk.Set(key,now?0:1);StartGlow();}
                 }
                 else if(id>=300&&id<400){Open(id-300);return;}
-                else if(id==53)Process.Start(new ProcessStartInfo("ms-settings:startupapps"){UseShellExecute=true});
+                else if(id==53)Settings.Windows("ms-settings:startupapps");
                 else if(id>=1000){var start=starts[id-1000];Work(delegate{return start.Switch(!start.On);});return;}
                 else if(id>=50&&id<53){SwitchLean(lean.FindAll(delegate(Lean i){return id==50?i.Default&&!active.Contains(i.Id):id==51?!active.Contains(i.Id):active.Contains(i.Id);}),id!=52);return;}
                 else if(id>=60&&id<80){var item=lean[id-60];SwitchLean(new List<Lean>{item},!active.Contains(item.Id));return;}

@@ -127,7 +127,7 @@ try {
                 try {if(!$net.IsConnectedToInternet){throw 'Internet fehlt. Beim nächsten Anmelden wird erneut versucht.'}} finally {[void][Runtime.InteropServices.Marshal]::ReleaseComObject($net)}
             }
             $exe=$file;$arguments=$App.Arguments
-            if([IO.Path]::GetExtension($file) -eq '.msi'){$exe="$env:WINDIR\System32\msiexec.exe";$arguments='/i "'+$file+'" /qn /norestart /L*v "'+$base+'\Logs\Epic-MSI.log"'}
+            if([IO.Path]::GetExtension($file) -eq '.msi'){$exe="$env:WINDIR\System32\msiexec.exe";$arguments='/i "'+$file+'" /qn /norestart /L*v "'+$base+'\Logs\MSI-'+($App.Name -replace '[^A-Za-z0-9]','-')+'.log"'}
             if(!$jobs.Count){Write-Active $App.Name}
             $rows[$App.Name].State='Running'
             Write-SetupStatus ($App.Name+' wird installiert') 'Die Installation läuft vollständig automatisch.' 'Running' ($first+$results.Count) $total

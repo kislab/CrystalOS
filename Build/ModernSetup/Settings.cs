@@ -23,7 +23,7 @@ namespace DarkCrystal {
         // What a row shows at this moment. It is read in the background.
         sealed class State{public Kind Kind;public bool On;public float Level;public string Text,Note;public List<string> Options;public int At=-1;}
         sealed class Row{
-            public string Title,Note,Icon,Words="";public Page Page;public Func<State> Read;public Action<State> Set;public Action Go;public bool Ask; // Ask: goes back by itself unless it is confirmed
+            public string Title,Note,Icon,Words="";public Page Page;public Func<State> Read;public Action<State> Set;public Action Go;public string Target="";public bool Ask; // Ask: goes back by itself unless it is confirmed
             public State Now;public float? Wanted;public bool Working;public State Sample;
         }
         sealed class Page{public string Title,Hint,Icon;public readonly List<Row> Rows=new List<Row>();}
@@ -34,7 +34,9 @@ namespace DarkCrystal {
         static State Link(string text){return new State{Kind=Kind.Open,Text=text};}
         static State Fact(string text){return new State{Kind=Kind.Info,Text=text};}
         static string Percent(float v){return Math.Round(v*100)+" %";}
-        public static void Windows(string page){Process.Start(new ProcessStartInfo(page){UseShellExecute=true});}
+        // The page of Windows on purpose; the gate below lets it pass for a moment.
+        public static int Seconds{get{return (int)(DateTime.UtcNow-new DateTime(2026,1,1)).TotalSeconds;}}
+        public static void Windows(string page){if(page.StartsWith("ms-settings:"))Desk.Set("SettingsPass",Seconds);Process.Start(new ProcessStartInfo(page){UseShellExecute=true});}
         static void Own(string arguments){Process.Start(new ProcessStartInfo(Application.ExecutablePath,arguments){UseShellExecute=false});}
         static void Tool(Form f){f.Show();f.Activate();}
 
@@ -65,14 +67,14 @@ namespace DarkCrystal {
             var pages=new List<Page>();Page page=null;
             Action<string,string,string> P=delegate(string title,string icon,string hint){page=new Page{Title=title,Icon=icon,Hint=hint};pages.Add(page);};
             Func<string,string,string,string,Row> R=delegate(string icon,string title,string note,string words){var r=new Row{Icon=icon,Title=title,Note=note,Words=words,Page=page};page.Rows.Add(r);return r;};
-            Action<string,string,string,string,string> W=delegate(string icon,string title,string note,string words,string target){var r=R(icon,title,note,words);r.Go=delegate{Windows(target);};};Row x;
+            Action<string,string,string,string,string> W=delegate(string icon,string title,string note,string words,string target){var r=R(icon,title,note,words);r.Go=delegate{Windows(target);};r.Target=target;};Row x;
 
             P("Bildschirm","\uE7F4","Helligkeit, Größe und Auflösung");
             x=R("\uE706","Helligkeit","Für den Hauptbildschirm","hell dunkel display");x.Read=delegate{float v=Pc.Bright(-1);if(v>=0)return Slid(v,Percent(v));var s=Fact("Nicht regelbar");s.Note="Dieser Bildschirm lässt sich nur mit seinen Tasten einstellen";return s;};x.Set=delegate(State s){Pc.Bright(s.Level);};x.Sample=Slid(.72f,"72 %");
-            x=R("\uE8D2","Größe von Text und Symbolen","Alles größer oder kleiner","skalierung zoom schrift dpi");x.Read=Scale;x.Set=delegate(State s){Pc.Scale(Number(s.Options[s.At]));};x.Go=delegate{Windows("ms-settings:display");};x.Sample=Pick(new List<string>{"125 %"},0);
+            x=R("\uE8D2","Größe von Text und Symbolen","Alles größer oder kleiner","skalierung zoom schrift dpi");x.Read=Scale;x.Set=delegate(State s){Pc.Scale(Number(s.Options[s.At]));};x.Go=delegate{Windows("ms-settings:display");};x.Target="ms-settings:display";x.Sample=Pick(new List<string>{"125 %"},0);
             x=R("\uE799","Auflösung","Wie viele Bildpunkte gezeigt werden","pixel bildpunkte");x.Read=Screens;x.Set=delegate(State s){Bigger(s.Options[s.At]);};x.Ask=true;x.Sample=Pick(new List<string>{"1920 × 1080"},0);x.Sample.Note="So scharf wie der Bildschirm kann";
             x=R("\uE72C","Bildwiederholrate","Höher ist flüssiger","hertz hz fps bildrate");x.Read=Hertz;x.Set=delegate(State s){var n=Pc.Now();Pc.Try(new Size((int)n.W,(int)n.H),Number(s.Options[s.At]));};x.Ask=true;x.Sample=Pick(new List<string>{"144 Hz"},0);
-            x=R("\uE708","Nachtlicht","Wärmere Farben am Abend","blaulicht nachtmodus");x.Read=delegate{var on=Pc.Night();return Link(on==null?"Öffnen":on.Value?"An":"Aus");};x.Go=delegate{Windows("ms-settings:nightlight");};x.Sample=Link("Aus");
+            x=R("\uE708","Nachtlicht","Wärmere Farben am Abend","blaulicht nachtmodus");x.Read=delegate{var on=Pc.Night();return Link(on==null?"Öffnen":on.Value?"An":"Aus");};x.Go=delegate{Windows("ms-settings:nightlight");};x.Target="ms-settings:nightlight";x.Sample=Link("Aus");
             x=R("\uE793","HDR","Mehr Kontrast bei Filmen und Spielen","kontrast farben");x.Read=delegate{int v=Pc.Hdr();if(v>=0)return Tog(v==1);var s=Fact("Nicht möglich");s.Note="Der Bildschirm unterstützt es nicht, oder es ist in seinem Menü aus";return s;};x.Set=delegate(State s){Pc.Hdr(s.On);};x.Sample=Tog(false);
             W("\uE7F4","Mehrere Bildschirme","Anordnen, erweitern oder spiegeln","monitor zweiter hauptbildschirm","ms-settings:display");
 
@@ -86,9 +88,9 @@ namespace DarkCrystal {
             W("\uE713","Weitere Toneinstellungen","Raumklang, Balance und alle Geräte","sound audio","ms-settings:sound");
 
             P("Netzwerk","\uE701","Internet, WLAN und VPN");
-            x=R("\uE774","Internet","Zeigt die Einzelheiten der Verbindung","verbindung ip adresse lan kabel");x.Read=Net;x.Go=delegate{Windows("ms-settings:network-status");};x.Sample=Link("Verbunden");x.Sample.Note="Über WLAN";
+            x=R("\uE774","Internet","Zeigt die Einzelheiten der Verbindung","verbindung ip adresse lan kabel");x.Read=Net;x.Go=delegate{Windows("ms-settings:network-status");};x.Target="ms-settings:network-status";x.Sample=Link("Verbunden");x.Sample.Note="Über WLAN";
             x=R("\uE701","WLAN","Funk an oder aus","wifi funk drahtlos");x.Read=delegate{return Air(false);};x.Set=delegate(State s){Pc.Air(false,s.On);};x.Sample=Tog(true);
-            x=R("\uE8FD","WLAN auswählen","Netze in der Nähe und gespeicherte Netze","wifi netz verbinden passwort");x.Read=delegate{return Pc.Air(false)==null?Fact("Nicht vorhanden"):Link("Öffnen");};x.Go=delegate{Windows("ms-settings:network-wifi");};
+            x=R("\uE8FD","WLAN auswählen","Netze in der Nähe und gespeicherte Netze","wifi netz verbinden passwort");x.Read=delegate{return Pc.Air(false)==null?Fact("Nicht vorhanden"):Link("Öffnen");};x.Go=delegate{Windows("ms-settings:network-wifi");};x.Target="ms-settings:network-wifi";
             x=R("\uEC4A","Internet-Tempo messen","Herunterladen, Hochladen und Antwortzeit","speedtest geschwindigkeit");x.Go=delegate{Tool(new SpeedWindow(-1));};
             W("\uE705","VPN","Verschlüsselte Verbindung einrichten","tunnel","ms-settings:network-vpn");
             W("\uE709","Flugzeugmodus","Schaltet jeden Funk auf einmal aus","flugmodus offline","ms-settings:network-airplanemode");
@@ -106,8 +108,8 @@ namespace DarkCrystal {
             P("Energie","\uE945","Bildschirm, Standby und Akku");
             x=R("\uE7F4","Bildschirm ausschalten nach","Wenn niemand den PC benutzt","display dunkel aus zeit");x.Read=delegate{return Idle(false);};x.Set=delegate(State s){Pc.Idle(false,minutes[s.At]);};x.Sample=Pick(new List<string>{"10 Minuten"},0);
             x=R("\uE708","Standby nach","Der PC schläft und braucht kaum Strom","schlafen energiesparmodus ruhezustand");x.Read=delegate{return Idle(true);};x.Set=delegate(State s){Pc.Idle(true,minutes[s.At]);};x.Sample=Pick(new List<string>{"30 Minuten"},0);
-            x=R("\uE945","Energiemodus","Strom sparen oder volle Leistung","leistung schnell sparen");x.Read=delegate{int v=Pc.Pace();if(v>=0)return Pick(new List<string>{"Strom sparen","Ausgewogen","Beste Leistung"},v);var s=Link("Öffnen");s.Note="Ein eigener Energieplan ist aktiv";return s;};x.Set=delegate(State s){Pc.Pace(s.At);};x.Go=delegate{Windows("ms-settings:powersleep");};x.Sample=Pick(new List<string>{"Ausgewogen"},0);
-            x=R("\uE83F","Akku","Ladestand und Verbrauch","batterie laden");x.Read=Power;x.Go=delegate{Windows("ms-settings:batterysaver");};x.Sample=Fact("Kein Akku");
+            x=R("\uE945","Energiemodus","Strom sparen oder volle Leistung","leistung schnell sparen");x.Read=delegate{int v=Pc.Pace();if(v>=0)return Pick(new List<string>{"Strom sparen","Ausgewogen","Beste Leistung"},v);var s=Link("Öffnen");s.Note="Ein eigener Energieplan ist aktiv";return s;};x.Set=delegate(State s){Pc.Pace(s.At);};x.Go=delegate{Windows("ms-settings:powersleep");};x.Target="ms-settings:powersleep";x.Sample=Pick(new List<string>{"Ausgewogen"},0);
+            x=R("\uE83F","Akku","Ladestand und Verbrauch","batterie laden");x.Read=Power;x.Go=delegate{Windows("ms-settings:batterysaver");};x.Target="ms-settings:batterysaver";x.Sample=Fact("Kein Akku");
             x=R("\uE9F5","Schlankes Windows","Spart Arbeitsspeicher und Strom","dienste ram optimieren");x.Go=delegate{Own("--page 5");};
             W("\uE713","Weitere Energieeinstellungen","Deckel, Netzschalter und Empfehlungen","netzschalter deckel","ms-settings:powersleep");
 
@@ -126,11 +128,11 @@ namespace DarkCrystal {
             x=R("\uE8AB","Maustasten tauschen","Für die linke Hand","linkshänder rechts links");x.Read=delegate{return Tog(Pc.LeftHand);};x.Set=delegate(State s){Pc.LeftHand=s.On;};x.Sample=Tog(false);
             x=R("\uE790","Mauszeiger","Ein anderes Zeiger-Paket wählen","cursor aussehen pack");x.Go=delegate{Own("--page 0");};
             x=R("\uE765","Tastentempo","So schnell wiederholt sich eine gehaltene Taste","tastatur wiederholrate");x.Read=delegate{int v=Pc.KeySpeed;return Slid(v/31f,v+1+" von 32");};x.Set=delegate(State s){Pc.KeySpeed=(int)Math.Round(s.Level*31);};x.Sample=Slid(1,"32 von 32");
-            x=R("\uEFA5","Touchpad","Gesten und Empfindlichkeit","laptop finger");x.Read=delegate{return Pc.Pad()?Link("Öffnen"):Fact("Nicht vorhanden");};x.Go=delegate{Windows("ms-settings:devices-touchpad");};
+            x=R("\uEFA5","Touchpad","Gesten und Empfindlichkeit","laptop finger");x.Read=delegate{return Pc.Pad()?Link("Öffnen"):Fact("Nicht vorhanden");};x.Go=delegate{Windows("ms-settings:devices-touchpad");};x.Target="ms-settings:devices-touchpad";
             W("\uE713","Weitere Mauseinstellungen","Alles, was Windows sonst anbietet","maus","ms-settings:mousetouchpad");
 
             P("Konto","\uE77B","Anmeldung und Benutzer");
-            x=R("\uE77B","Dein Konto","Bild und Angaben","benutzer name profil");x.Read=delegate{return Link(Environment.UserName);};x.Go=delegate{Windows("ms-settings:yourinfo");};x.Sample=Link("Alex");
+            x=R("\uE77B","Dein Konto","Bild und Angaben","benutzer name profil");x.Read=delegate{return Link(Environment.UserName);};x.Go=delegate{Windows("ms-settings:yourinfo");};x.Target="ms-settings:yourinfo";x.Sample=Link("Alex");
             W("\uE8D7","Anmeldung","Passwort, PIN, Gesicht oder Finger","passwort pin hello","ms-settings:signinoptions");
             W("\uE716","Andere Benutzer","Weitere Personen an diesem PC","familie person hinzufügen","ms-settings:otherusers");
             W("\uE715","E-Mail und Konten","Konten für Mail, Kalender und Apps","mail","ms-settings:emailandaccounts");
@@ -138,8 +140,8 @@ namespace DarkCrystal {
             x=R("\uE72E","PC sperren","Sofort, die Programme laufen weiter","abschließen");x.Go=delegate{Commands.Run("cmd:lock",IntPtr.Zero);};x.Read=delegate{return Link("Sperren");};x.Sample=Link("Sperren");
 
             P("Zeit und Sprache","\uE823","Uhr, Zeitzone und Tastatur");
-            x=R("\uE823","Datum und Uhrzeit","Zeitzone und automatisches Stellen","uhr zeitzone sommerzeit");x.Read=delegate{var s=Link(DateTime.Now.ToString("HH:mm")+" Uhr");s.Note=TimeZoneInfo.Local.DisplayName;return s;};x.Go=delegate{Windows("ms-settings:dateandtime");};x.Sample=Link("15:42 Uhr");
-            x=R("\uE774","Sprache","Sprache von Windows und neue Sprachen","deutsch englisch übersetzen");x.Read=delegate{return Link(CultureInfo.InstalledUICulture.NativeName);};x.Go=delegate{Windows("ms-settings:regionlanguage");};x.Sample=Link("Deutsch (Deutschland)");
+            x=R("\uE823","Datum und Uhrzeit","Zeitzone und automatisches Stellen","uhr zeitzone sommerzeit");x.Read=delegate{var s=Link(DateTime.Now.ToString("HH:mm")+" Uhr");s.Note=TimeZoneInfo.Local.DisplayName;return s;};x.Go=delegate{Windows("ms-settings:dateandtime");};x.Target="ms-settings:dateandtime";x.Sample=Link("15:42 Uhr");
+            x=R("\uE774","Sprache","Sprache von Windows und neue Sprachen","deutsch englisch übersetzen");x.Read=delegate{return Link(CultureInfo.InstalledUICulture.NativeName);};x.Go=delegate{Windows("ms-settings:regionlanguage");};x.Target="ms-settings:regionlanguage";x.Sample=Link("Deutsch (Deutschland)");
             W("\uE765","Tastatur","Tastaturen hinzufügen und umschalten","layout qwertz","ms-settings:keyboard");
             W("\uE909","Region","Land und Schreibweise von Datum und Zahlen","land format währung","ms-settings:regionformatting");
             W("\uE720","Spracheingabe","Sprechen statt tippen","diktieren stimme","ms-settings:speech");
@@ -155,8 +157,8 @@ namespace DarkCrystal {
             W("\uEA8F","Benachrichtigungen","Welche Programme sich melden dürfen","hinweise nicht stören fokus","ms-settings:notifications");
 
             P("Sicherheit","\uEA18","Schutz, Kamera und Standort");
-            x=R("\uEA18","Virenschutz","Prüfungen und gefundene Bedrohungen","defender antivirus viren");x.Read=Virus;x.Go=delegate{Windows("windowsdefender://threat");};x.Sample=Link("Aktiv");x.Sample.Note="Microsoft Defender";
-            x=R("\uE785","Firewall","Schützt vor Zugriffen aus dem Netz","netzwerk schutz");x.Read=delegate{return Link(Pc.Wall()?"Aktiv":"Aus");};x.Go=delegate{Windows("windowsdefender://network");};x.Sample=Link("Aktiv");
+            x=R("\uEA18","Virenschutz","Prüfungen und gefundene Bedrohungen","defender antivirus viren");x.Read=Virus;x.Go=delegate{Windows("windowsdefender://threat");};x.Target="windowsdefender://threat";x.Sample=Link("Aktiv");x.Sample.Note="Microsoft Defender";
+            x=R("\uE785","Firewall","Schützt vor Zugriffen aus dem Netz","netzwerk schutz");x.Read=delegate{return Link(Pc.Wall()?"Aktiv":"Aus");};x.Go=delegate{Windows("windowsdefender://network");};x.Target="windowsdefender://network";x.Sample=Link("Aktiv");
             W("\uE722","Kamera","Welche Programme sie benutzen dürfen","webcam erlauben","ms-settings:privacy-webcam");
             W("\uE720","Mikrofon-Zugriff","Welche Programme zuhören dürfen","erlauben aufnahme","ms-settings:privacy-microphone");
             W("\uE707","Standort","Wird für Uhrzeit und Wetter gebraucht","ort gps","ms-settings:privacy-location");
@@ -164,12 +166,12 @@ namespace DarkCrystal {
             W("\uE707","Mein Gerät suchen","Findet einen verlorenen Laptop","verloren orten","ms-settings:findmydevice");
 
             P("Windows Update","\uE895","Aktualisierungen und dieser PC");
-            x=R("\uE895","Updates von Windows","Sucht und lädt neue Updates","aktualisieren suchen");x.Read=Fresh;x.Go=delegate{Windows("ms-settings:windowsupdate-action");};x.Sample=Link("Suchen");x.Sample.Note="Zuletzt gesucht: heute, 14:10 Uhr";
+            x=R("\uE895","Updates von Windows","Sucht und lädt neue Updates","aktualisieren suchen");x.Read=Fresh;x.Go=delegate{Windows("ms-settings:windowsupdate-action");};x.Target="ms-settings:windowsupdate-action";x.Sample=Link("Suchen");x.Sample.Note="Zuletzt gesucht: heute, 14:10 Uhr";
             W("\uE713","Update-Einstellungen","Pausieren und Zeiten festlegen","pause nutzungszeit","ms-settings:windowsupdate");
             W("\uE964","Treiber und Extras","Freiwillige Updates für Geräte","treiber optional","ms-settings:windowsupdate-optionalupdates");
             x=R("\uE713","Crystal OS","Eigene Teile und deren Update","version kontrollcenter");x.Read=delegate{var s=Link("Öffnen");string v=Updates.Installed;if(v.Length>0)s.Note="Version "+v;return s;};x.Go=delegate{Own("--page 0");};x.Sample=Link("Öffnen");
-            x=R("\uE977","Über diesen PC","Name, Prozessor und Arbeitsspeicher","info version system ram");x.Read=delegate{var s=Link("Öffnen");string v=Pc.Windows();if(v.Length>0)s.Note="Windows "+v;return s;};x.Go=delegate{Windows("ms-settings:about");};x.Sample=Link("Öffnen");
-            x=R("\uEDA2","Speicherplatz","Was wie viel Platz belegt","festplatte ssd frei aufräumen");x.Read=Space;x.Go=delegate{Windows("ms-settings:storagesense");};x.Sample=Link("Öffnen");
+            x=R("\uE977","Über diesen PC","Name, Prozessor und Arbeitsspeicher","info version system ram");x.Read=delegate{var s=Link("Öffnen");string v=Pc.Windows();if(v.Length>0)s.Note="Windows "+v;return s;};x.Go=delegate{Windows("ms-settings:about");};x.Target="ms-settings:about";x.Sample=Link("Öffnen");
+            x=R("\uEDA2","Speicherplatz","Was wie viel Platz belegt","festplatte ssd frei aufräumen");x.Read=Space;x.Go=delegate{Windows("ms-settings:storagesense");};x.Target="ms-settings:storagesense";x.Sample=Link("Öffnen");
             W("\uE90F","Problembehandlung","Windows prüft und repariert selbst","fehler reparieren hilfe","ms-settings:troubleshoot");
             W("\uE777","Wiederherstellung","PC zurücksetzen oder anders starten","reset zurücksetzen bios","ms-settings:recovery");
             return pages;
@@ -177,12 +179,25 @@ namespace DarkCrystal {
         // Pages of Windows that have a counterpart here; used by the search and the start menu.
         static readonly string[] twins={"ms-settings:","ms-settings:display","ms-settings:sound","ms-settings:network","ms-settings:bluetooth","ms-settings:powersleep","","ms-settings:mousetouchpad","","","ms-settings:colors","","ms-settings:windowsupdate"};
         public static bool Wanted{get{return Desk.Get("Settings",1)==1;}}
-        // Opens the own window instead of the page of Windows when there is one. false: Windows does it.
-        public static bool Take(string target){
-            if(!Wanted)return false;if(target.IndexOf("windows.immersivecontrolpanel",StringComparison.OrdinalIgnoreCase)>=0)target=twins[0];if(target.Length==0)return false;int i=Array.IndexOf(twins,target);if(i<0)return false;Show(i-1);return true;
+        // Every page of Windows belongs to one page here: first the row that leads there, then the kind of page.
+        static readonly string[] kinds={"display|nightlight|screenrotation|project","sound|apps-volume","network|wifi|proxy|datausage|nfc","bluetooth|connecteddevices|printers|usb|autoplay|mobile-devices|pen","power|battery|energy","apps|default|startupapps|gaming|optionalfeatures|maps|video|installed","mouse|devices|keyboard|typing|easeofaccess|wheel|touch","yourinfo|account|signin|email|otherusers|family|sync|backup|workplace|passkeys","date|region|language|speech","personalization|colors|themes|fonts|lockscreen|taskbar|start|notifications|quiethours|multitasking|clipboard","privacy|findmydevice|windowsdefender|deviceencryption|search","windowsupdate|about|storage|recovery|troubleshoot|activation|delivery|developers|system|remotedesktop|savelocations|disks|crossdevice"};
+        static int Place(string target,out int row){
+            row=-1;target=target.ToLowerInvariant();int cut=target.IndexOf('?');if(cut>0)target=target.Substring(0,cut);int twin=Array.IndexOf(twins,target);if(target.Length>0&&twin>=0)return twin-1;
+            var all=Make();for(int p=0;p<all.Count;p++)for(int i=0;i<all[p].Rows.Count;i++)if(all[p].Rows[i].Target==target){row=i;return p;}
+            string word=target.StartsWith("ms-settings:")?target.Substring(12):target;for(int p=0;p<kinds.Length;p++)foreach(string k in kinds[p].Split('|'))if(word.StartsWith(k))return p;return -1;
         }
-        public static void Show(int page){Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe"),"--settings"+(page<0?"":" "+page)){UseShellExecute=false});}
-
+        // Opens the own window first, at the fitting page. false: it is switched off or this is not a setting, so Windows does it.
+        public static bool Take(string target){
+            if(!Wanted)return false;if(target.IndexOf("windows.immersivecontrolpanel",StringComparison.OrdinalIgnoreCase)>=0)target=twins[0];if(!target.StartsWith("ms-settings:",StringComparison.OrdinalIgnoreCase))return false;Start("--settings "+target);return true;
+        }
+        public static void Open(string target){if(!Take(target))Windows(target);}
+        static void Start(string arguments){Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe"),arguments){UseShellExecute=false});}
+        public static void Show(int page){Start("--settings"+(page<0?"":" "+page));}
+        // What the window of Windows shows is only known by its headings: finds the row or page here with the same name.
+        public static string Named(IEnumerable<string> names){
+            string hit="";foreach(string name in names){string n=name.Trim();if(n.Length<3)continue;foreach(string pair in titles.Split('|')){int at=pair.IndexOf('=');if(string.Equals(pair.Substring(0,at),n,StringComparison.CurrentCultureIgnoreCase))hit="ms-settings:"+pair.Substring(at+1);}foreach(var p in Make())foreach(var r in p.Rows)if(r.Target.StartsWith("ms-settings:")&&string.Equals(r.Title,n,StringComparison.CurrentCultureIgnoreCase))hit=r.Target;}return hit;
+        }
+        const string titles="Startseite=|Home=|System=about|Bildschirm=display|Anzeige=display|Display=display|Sound=sound|Benachrichtigungen=notifications|Notifications=notifications|Netzbetrieb & Akku=powersleep|Netzbetrieb=powersleep|Power & battery=powersleep|Power=powersleep|Speicher=storagesense|Storage=storagesense|Bluetooth und Geräte=bluetooth|Bluetooth & devices=bluetooth|Maus=mousetouchpad|Mouse=mousetouchpad|Netzwerk und Internet=network|Network & internet=network|WLAN=network-wifi|Wi-Fi=network-wifi|Ethernet=network|Personalisierung=personalization|Personalization=personalization|Hintergrund=personalization|Farben=colors|Colors=colors|Taskleiste=taskbar|Taskbar=taskbar|Apps=appsfeatures|Konten=yourinfo|Accounts=yourinfo|Zeit und Sprache=dateandtime|Time & language=dateandtime|Datum und Uhrzeit=dateandtime|Date & time=dateandtime|Gaming=gaming-gamemode|Spielen=gaming-gamemode|Barrierefreiheit=easeofaccess|Accessibility=easeofaccess|Datenschutz und Sicherheit=privacy|Privacy & security=privacy|Windows Update=windowsupdate";
         // ---- window
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string kind,string title);
@@ -193,23 +208,24 @@ namespace DarkCrystal {
         sealed class Entry : TextBox {
             protected override void WndProc(ref Message m){base.WndProc(ref m);if(m.Msg==7||m.Msg==8)Invalidate();if(m.Msg==0xF&&TextLength==0)using(var g=CreateGraphics()){g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;Look.Text(g,"Einstellung suchen","Segoe UI",Font.Size*.95f,Look.Quiet,new RectangleF(2,-1,Width-2,Height),StringAlignment.Near,false);}}
         }
+        const string Body="Segoe UI Variable Text",Bold="Segoe UI Variable Text Semibold",Head="Segoe UI Variable Display Semib";static readonly Color Dim=Color.FromArgb(180,178,173);
         const int Goto=0x8000+71;const float W=900,H=620,X0=226,Wide=648,Head0=104,Step=63,High=56;
         // A second start only shows the window that is already open.
         public static int Run(string[] args){
-            int page;if(args.Length<2||!int.TryParse(args[1],out page))page=-1;bool first;
+            int page,row=-1;if(args.Length<2)page=-1;else if(!int.TryParse(args[1],out page))page=Place(args[1],out row);bool first;
             using(var one=new Mutex(true,"Local\\CrystalSettings",out first)){
-                if(!first){IntPtr there=IntPtr.Zero;for(int i=0;i<30&&there==IntPtr.Zero;i++){there=FindWindow(null,Name1);if(there==IntPtr.Zero)Thread.Sleep(100);}if(there!=IntPtr.Zero){AllowSetForegroundWindow(-1);PostMessage(there,Goto,new IntPtr(page+1),IntPtr.Zero);}return 0;}
-                Application.Run(new Settings(Math.Max(0,page),false,""));
+                if(!first){IntPtr there=IntPtr.Zero;for(int i=0;i<30&&there==IntPtr.Zero;i++){there=FindWindow(null,Name1);if(there==IntPtr.Zero)Thread.Sleep(100);}if(there!=IntPtr.Zero){AllowSetForegroundWindow(-1);PostMessage(there,Goto,new IntPtr(page+1),new IntPtr(row+1));}return 0;}
+                Application.Run(new Settings(Math.Max(0,page),false,""){mark=row,marked=DateTime.Now});
             }
             return 0;
         }
         readonly List<Page> pages=Make();readonly TextBox box=new Entry();readonly bool sample;readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=200};
-        int page,over=-1,round=0,scroll=0,left=0;float zoom,normal=0,shift=0;bool big=false;Row drag=null;string error=null;DateTime until;ContextMenuStrip menu;
+        int page,over=-1,round=0,scroll=0,left=0;float zoom,normal=0,shift=0;bool big=false;Row drag=null;string error=null;DateTime until,marked=DateTime.MinValue;int mark=-1;ContextMenuStrip menu;
         public Settings(int start,bool sample,string search){
             page=Math.Min(start,pages.Count-1);this.sample=sample;Text=Name1;BackColor=Look.Back;DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedSingle;KeyPreview=true;StartPosition=FormStartPosition.CenterScreen;
             try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch(ArgumentException){}
             box.BorderStyle=BorderStyle.None;box.BackColor=Field;box.ForeColor=Look.Ink;box.MaxLength=60;box.Text=search;Controls.Add(box);Fit();box.TextChanged+=delegate{over=-1;scroll=0;error=null;Load1();};
-            timer.Tick+=delegate{if(until>DateTime.MinValue){int now=Math.Max(0,(int)Math.Ceiling((until-DateTime.Now).TotalSeconds));if(now==0)Decide(false);else if(now!=left){left=now;Invalidate();}}};
+            timer.Tick+=delegate{if(mark>=0&&(DateTime.Now-marked).TotalSeconds>4){mark=-1;Invalidate();}if(until>DateTime.MinValue){int now=Math.Max(0,(int)Math.Ceiling((until-DateTime.Now).TotalSeconds));if(now==0)Decide(false);else if(now!=left){left=now;Invalidate();}}};
             if(!sample){timer.Start();SystemEvents.DisplaySettingsChanged+=Moved;Load1();}
         }
         // Maximized: the content grows by up to two fifths and stands in the middle of the space next to the list.
@@ -220,14 +236,14 @@ namespace DarkCrystal {
             if(normal==0||WindowState==FormWindowState.Minimized)return;bool full=WindowState==FormWindowState.Maximized;zoom=full?Math.Min(normal*1.4f,Math.Min(ClientSize.Width/W,ClientSize.Height/H)):normal;shift=full?Math.Max(0,(ClientSize.Width/zoom-W)/2):0;
             // The screen may have become smaller while the window was maximized.
             bool back=big&&!full;big=full;if(back&&ClientSize!=new Size((int)(W*normal),(int)(H*normal)))Moved(null,null);
-            var old=box.Font;box.Font=new Font("Segoe UI",14*zoom,GraphicsUnit.Pixel);if(old!=null&&old!=box.Font&&old!=DefaultFont&&old!=Font)old.Dispose();box.SetBounds((int)(46*zoom),(int)(25*zoom),(int)(122*zoom),(int)(20*zoom));Invalidate();
+            var old=box.Font;box.Font=new Font(Look.Face(Body),14*zoom,GraphicsUnit.Pixel);if(old!=null&&old!=box.Font&&old!=DefaultFont&&old!=Font)old.Dispose();box.SetBounds((int)(46*zoom),(int)(25*zoom),(int)(122*zoom),(int)(20*zoom));Invalidate();
         }
         protected override void OnResize(EventArgs e){base.OnResize(e);Arrange();}        void Moved(object sender,EventArgs e){try{BeginInvoke(new Action(delegate{Fit();var a=Screen.PrimaryScreen.WorkingArea;if(WindowState==FormWindowState.Normal)Location=new Point(a.X+(a.Width-Width)/2,a.Y+Math.Max(0,(a.Height-Height)/2));Load1();}));}catch(InvalidOperationException){}}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);}
         protected override void OnShown(EventArgs e){base.OnShown(e);Front();ActiveControl=null;}
         void Front(){if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;KeyHook.keybd_event(0xE8,0,0,IntPtr.Zero);KeyHook.keybd_event(0xE8,0,2,IntPtr.Zero);SetForegroundWindow(Handle);Activate();}
         protected override void OnActivated(EventArgs e){base.OnActivated(e);if(!sample&&IsHandleCreated&&drag==null)Load1();} // back from a page of Windows
-        protected override void WndProc(ref Message m){if(m.Msg==Goto){Front();int to=m.WParam.ToInt32()-1;if(to>=0)Turn(to);return;}base.WndProc(ref m);}
+        protected override void WndProc(ref Message m){if(m.Msg==Goto){Front();int to=m.WParam.ToInt32()-1;if(to>=0){Turn(to);mark=m.LParam.ToInt32()-1;marked=DateTime.Now;}return;}base.WndProc(ref m);}
         protected override void OnFormClosed(FormClosedEventArgs e){if(until>DateTime.MinValue&&!sample)Decide(false);base.OnFormClosed(e);}
         protected override void Dispose(bool disposing){if(disposing){SystemEvents.DisplaySettingsChanged-=Moved;timer.Dispose();if(menu!=null)menu.Dispose();}base.Dispose(disposing);}
 
@@ -242,7 +258,7 @@ namespace DarkCrystal {
             if(s==0&&Search.Rate(r.Note,text)>=60)s=40;if(s==0&&r.Page.Title.StartsWith(text,StringComparison.CurrentCultureIgnoreCase))s=30;return s;
         }
         int Most{get{return Math.Max(0,Rows.Count-8);}}
-        void Turn(int to){page=(to+pages.Count)%pages.Count;over=-1;scroll=0;error=null;if(box.TextLength>0)box.Text="";else Load1();}
+        void Turn(int to){page=(to+pages.Count)%pages.Count;over=-1;scroll=0;mark=-1;error=null;if(box.TextLength>0)box.Text="";else Load1();}
         void Load1(){
             Invalidate();if(sample)return;int mine=++round;
             foreach(var r in Rows)if(r.Read!=null&&!r.Working){
@@ -320,19 +336,19 @@ namespace DarkCrystal {
         static readonly Color Side=Color.FromArgb(17,17,20),Field=Color.FromArgb(26,26,30),Card=Color.FromArgb(21,21,24),Over=Color.FromArgb(29,29,33),Lit=Color.FromArgb(38,34,29);
         static void Box(Graphics g,RectangleF r,float radius,Color fill,Color edge){using(var path=Shape.Round(r,radius)){using(var b=new SolidBrush(fill))g.FillPath(b,path);if(edge.A>0)using(var pen=new Pen(edge,1.2f))g.DrawPath(pen,path);}}
         static void Sign(Graphics g,string sign,float size,Color color,RectangleF r){Look.Text(g,sign,"Segoe Fluent Icons",size,color,r,StringAlignment.Center,false);}
-        static float Width1(Graphics g,string text,string face,float size){using(var f=new Font(face,size,FontStyle.Regular,GraphicsUnit.Pixel))return g.MeasureString(text,f,1000,StringFormat.GenericTypographic).Width;}
+        static float Width1(Graphics g,string text,string face,float size){using(var f=new Font(Look.Face(face),size,FontStyle.Regular,GraphicsUnit.Pixel))return g.MeasureString(text,f,1000,StringFormat.GenericTypographic).Width;}
         protected override void OnPaint(PaintEventArgs e){
-            Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.Clear(Look.Back);g.ScaleTransform(zoom,zoom);bool typed=box.Text.Trim().Length>0;
+            Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.TextRenderingHint=TextRenderingHint.AntiAlias;g.Clear(Look.Back);g.ScaleTransform(zoom,zoom);bool typed=box.Text.Trim().Length>0;
             using(var b=new SolidBrush(Side))g.FillRectangle(b,0,0,208,Math.Max(H,ClientSize.Height/zoom+1));Box(g,new RectangleF(12,17,184,36),18,Field,Color.FromArgb(52,48,42));Sign(g,"\uE721",14,Look.Light,new RectangleF(20,17,24,37));if(box.TextLength>0)Sign(g,"\uE711",10,over==21?Look.Light:Look.Quiet,Spot(21));
-            for(int i=0;i<pages.Count;i++){var r=Spot(i);bool on=!typed&&i==page;if(on||over==i)Box(g,r,10,on?Lit:Over,Color.Transparent);if(on)Box(g,new RectangleF(r.X,r.Y+10,3,r.Height-20),1.5f,Look.Light,Color.Transparent);Sign(g,pages[i].Icon,16,Look.Light,new RectangleF(r.X+10,r.Y,24,r.Height+1));Look.Text(g,pages[i].Title,on?"Segoe UI Semibold":"Segoe UI",15,on?Look.Ink:over==i?Look.Light:Look.Soft,new RectangleF(r.X+44,r.Y-1,r.Width-46,r.Height),StringAlignment.Near,false);}
-            Look.Text(g,"Einstellungen von Windows","Segoe UI",13,over==20?Look.Light:Look.Quiet,Spot(20),StringAlignment.Center,false);
+            for(int i=0;i<pages.Count;i++){var r=Spot(i);bool on=!typed&&i==page;if(on||over==i)Box(g,r,10,on?Lit:Over,Color.Transparent);if(on)Box(g,new RectangleF(r.X,r.Y+10,3,r.Height-20),1.5f,Look.Light,Color.Transparent);Sign(g,pages[i].Icon,16,Look.Light,new RectangleF(r.X+10,r.Y,24,r.Height+1));Look.Text(g,pages[i].Title,on?Bold:Body,15,on?Look.Ink:over==i?Look.Light:Color.FromArgb(214,212,207),new RectangleF(r.X+44,r.Y-1,r.Width-46,r.Height),StringAlignment.Near,false);}
+            Look.Text(g,"Einstellungen von Windows",Body,13,over==20?Look.Light:Dim,Spot(20),StringAlignment.Center,false);
             g.TranslateTransform(shift,0);var rows=Rows;string head=typed?"Suche":pages[page].Title,hint=typed?rows.Count==0?"Nichts gefunden. Unten links geht es zu den Einstellungen von Windows.":rows.Count==1?"1 Treffer":rows.Count+" Treffer":pages[page].Hint;
-            Look.Text(g,head,"Segoe UI Light",29,Look.Ink,new RectangleF(X0-1,20,Wide,42),StringAlignment.Near,false);Look.Text(g,error??hint,"Segoe UI",14,error!=null?Look.Danger:Look.Quiet,new RectangleF(X0,62,Wide,24),StringAlignment.Near,false);
-            int n=Seen;for(int i=0;i<n;i++)Paint1(g,rows[scroll+i],Spot(100+i),over==100+i,typed);
+            Look.Text(g,head,Head,27,Look.Ink,new RectangleF(X0-1,20,Wide,42),StringAlignment.Near,false);Look.Text(g,error??hint,Body,14,error!=null?Look.Danger:Dim,new RectangleF(X0,62,Wide,24),StringAlignment.Near,false);
+            int n=Seen;for(int i=0;i<n;i++){Paint1(g,rows[scroll+i],Spot(100+i),over==100+i,typed);if(!typed&&scroll+i==mark)using(var path=Shape.Round(Spot(100+i),11))using(var pen=new Pen(Color.FromArgb(200,Look.Light),1.4f))g.DrawPath(pen,path);}
             if(rows.Count>8&&until==DateTime.MinValue){float all=8*Step-7,part=all*8/rows.Count;Box(g,new RectangleF(X0+Wide+8,Head0+(all-part)*scroll/Math.Max(1,Most),4,part),2,Color.FromArgb(80,80,87),Color.Transparent);}
             if(until>DateTime.MinValue){
-                var r=new RectangleF(X0,Head0+7*Step,Wide,High);Box(g,r,10,Lit,Look.Blend(Lit,Look.Light,.6f));Look.Text(g,"Bild so behalten?","Segoe UI Semibold",15,Look.Ink,new RectangleF(r.X+20,r.Y+8,300,22),StringAlignment.Near,false);Look.Text(g,left==1?"Sonst geht es in 1 Sekunde zurück":"Sonst geht es in "+left+" Sekunden zurück","Segoe UI",12.5f,Look.Soft,new RectangleF(r.X+20,r.Y+30,340,18),StringAlignment.Near,false);
-                Box(g,Spot(22),18,over==22?Look.Spark:Look.Light,Color.Transparent);Look.Text(g,"Behalten","Segoe UI Semibold",14,Look.Back,new RectangleF(Spot(22).X,Spot(22).Y-1,116,36),StringAlignment.Center,false);Look.Text(g,"Zurück","Segoe UI",14,over==23?Look.Light:Look.Soft,new RectangleF(Spot(23).X,Spot(23).Y-1,100,36),StringAlignment.Center,false);
+                var r=new RectangleF(X0,Head0+7*Step,Wide,High);Box(g,r,10,Lit,Look.Blend(Lit,Look.Light,.6f));Look.Text(g,"Bild so behalten?",Bold,15,Look.Ink,new RectangleF(r.X+20,r.Y+8,300,22),StringAlignment.Near,false);Look.Text(g,left==1?"Sonst geht es in 1 Sekunde zurück":"Sonst geht es in "+left+" Sekunden zurück",Body,13.5f,Look.Soft,new RectangleF(r.X+20,r.Y+29,340,20),StringAlignment.Near,false);
+                Box(g,Spot(22),18,over==22?Look.Spark:Look.Light,Color.Transparent);Look.Text(g,"Behalten",Bold,14,Look.Back,new RectangleF(Spot(22).X,Spot(22).Y-1,116,36),StringAlignment.Center,false);Look.Text(g,"Zurück",Body,14,over==23?Look.Light:Look.Soft,new RectangleF(Spot(23).X,Spot(23).Y-1,100,36),StringAlignment.Center,false);
             }
         }
         void Paint1(Graphics g,Row r,RectangleF a,bool lit,bool typed){
@@ -342,15 +358,15 @@ namespace DarkCrystal {
                 if(s.Kind==Kind.Toggle){Box(g,new RectangleF(end-42,a.Y+17,42,22),11,s.On?Look.Light:Color.FromArgb(44,44,49),Color.Transparent);Look.Dot(g,s.On?end-11:end-31,a.Y+28,7.5f,s.On?Look.Back:Look.Quiet);room=54;}
                 else if(s.Kind==Kind.Slide){
                     float x=a.Right-24-Track,y=a.Y+a.Height/2,at=x+Track*s.Level;using(var pen=new Pen(Color.FromArgb(50,50,56),4){StartCap=LineCap.Round,EndCap=LineCap.Round})g.DrawLine(pen,x,y,x+Track,y);if(s.Level>0.004f)using(var pen=new Pen(Look.Light,4){StartCap=LineCap.Round,EndCap=LineCap.Round})g.DrawLine(pen,x,y,at,y);
-                    Look.Glow(g,at,y,20,Look.Light,.5f);Look.Dot(g,at,y,7.5f,Look.Spark);Look.Text(g,s.Text,"Segoe UI",13,Look.Soft,new RectangleF(x-94,a.Y-1,80,a.Height),StringAlignment.Far,false);room=Track+100;
+                    Look.Glow(g,at,y,20,Look.Light,.5f);Look.Dot(g,at,y,7.5f,Look.Spark);Look.Text(g,s.Text,Body,13,Look.Soft,new RectangleF(x-94,a.Y-1,80,a.Height),StringAlignment.Far,false);room=Track+100;
                 }
                 else{
-                    string text=s.Text;float w=Math.Min(300,Width1(g,text,"Segoe UI",14)+4);Look.Text(g,text,"Segoe UI",14,off?Look.Quiet:lit?Look.Spark:Look.Light,new RectangleF(end-w-(off?0:18),a.Y-1,w,a.Height),StringAlignment.Far,false);
+                    string text=s.Text;float w=Math.Min(300,Width1(g,text,Body,14)+4);Look.Text(g,text,Body,14,off?Look.Quiet:lit?Look.Spark:Look.Light,new RectangleF(end-w-(off?0:18),a.Y-1,w,a.Height),StringAlignment.Far,false);
                     if(!off)Sign(g,s.Kind==Kind.Choice?"\uE70D":"\uE76C",10,lit?Look.Spark:Look.Light,new RectangleF(end-13,a.Y,14,a.Height+1));room=w+34;
                 }
             }
             string note=s!=null&&s.Note!=null?s.Note:r.Note;if(typed)note=r.Page.Title+"  ·  "+note;
-            Look.Text(g,r.Title,"Segoe UI",15.5f,off?Look.Soft:Look.Ink,new RectangleF(a.X+56,a.Y+7,a.Width-76-room,23),StringAlignment.Near,false);Look.Text(g,note,"Segoe UI",12.5f,Look.Quiet,new RectangleF(a.X+56,a.Y+30,a.Width-76-room,18),StringAlignment.Near,false);
+            Look.Text(g,r.Title,Body,16,off?Look.Soft:Look.Ink,new RectangleF(a.X+56,a.Y+6,a.Width-76-room,24),StringAlignment.Near,false);Look.Text(g,note,Body,13.5f,Dim,new RectangleF(a.X+56,a.Y+29,a.Width-76-room,20),StringAlignment.Near,false);
         }
 
         // ---- for the tests
@@ -361,12 +377,13 @@ namespace DarkCrystal {
             var bad=new List<string>();var pages=Make();var names=new HashSet<string>();if(pages.Count!=12||twins.Length!=13)bad.Add("Seiten "+pages.Count);
             using(var bmp=new Bitmap(4,4))using(var g=Graphics.FromImage(bmp))foreach(var p in pages){
                 if(p.Rows.Count<4||p.Rows.Count>8)bad.Add(p.Title+" "+p.Rows.Count);
-                foreach(var r in p.Rows){if(!names.Add(r.Title))bad.Add("doppelt "+r.Title);if(r.Go==null&&(r.Read==null||r.Set==null))bad.Add("tut nichts "+r.Title);if(Width1(g,r.Title,"Segoe UI",15.5f)>330)bad.Add("zu lang "+r.Title);if(Width1(g,r.Note,"Segoe UI",12.5f)>470)bad.Add("Text zu lang "+r.Title);if(r.Icon.Length!=1)bad.Add("Symbol "+r.Title);}
+                foreach(var r in p.Rows){if(!names.Add(r.Title))bad.Add("doppelt "+r.Title);if(r.Go==null&&(r.Read==null||r.Set==null))bad.Add("tut nichts "+r.Title);if(Width1(g,r.Title,Body,16)>330)bad.Add("zu lang "+r.Title);if(Width1(g,r.Note,Body,13.5f)>470)bad.Add("Text zu lang "+r.Title);if(r.Icon.Length!=1)bad.Add("Symbol "+r.Title);}
             }
             for(int i=0;i<12;i++)for(int j=0;j<i;j++)if(Spot(i).IntersectsWith(Spot(j)))bad.Add("Seitenleiste");if(Spot(11).Bottom>Spot(20).Top||Spot(107).Bottom>H-4||Spot(20).Bottom>H)bad.Add("Plätze");
             Func<string,string> find=delegate(string t){Row best=null;int top=0;foreach(var p in pages)foreach(var r in p.Rows){int s=Rate(r,t);if(s>top){top=s;best=r;}}return best==null?"":best.Title;};
             foreach(string pair in "hz=Bildwiederholrate,kopfhörer=Ausgabe,wifi=WLAN,passwort=WLAN auswählen,laut=Lautstärke,pin=Anmeldung,quatschwort=".Split(',')){var x=pair.Split('=');if(find(x[0])!=x[1])bad.Add("Suche "+x[0]+": "+find(x[0]));}
-            if(Span(0)!="Nie"||Span(1)!="1 Minute"||Span(60)!="1 Stunde"||Span(90)!="1 Std. 30 Min."||Span(120)!="2 Stunden")bad.Add("Zeiten");if(Level(X0+Wide-24)!=1||Level(0)!=0)bad.Add("Regler");return string.Join("; ",bad.ToArray());
+            foreach(string pair in "ms-settings:display=0/-1,ms-settings:nightlight=0/4,ms-settings:taskbar=9/6,ms-settings:network-wifi=2/2,ms-settings:personalization=9/-1,ms-settings:easeofaccess-mouse=6/-1,ms-settings:quatsch=-1/-1,ms-settings:=-1/-1,ms-settings:windowsupdate?x=11/-1".Split(new[]{','})){int cut=pair.LastIndexOf('='),row;int at=Place(pair.Substring(0,cut),out row);if(at+"/"+row!=pair.Substring(cut+1))bad.Add("Ziel "+pair+" ist "+at+"/"+row);}
+            if(Named(new[]{"System","Bildschirm"})!="ms-settings:display"||Named(new[]{"Netzwerk und Internet","VPN"})!="ms-settings:network-vpn"||Named(new[]{"abc"})!="")bad.Add("Namen");if(Span(0)!="Nie"||Span(1)!="1 Minute"||Span(60)!="1 Stunde"||Span(90)!="1 Std. 30 Min."||Span(120)!="2 Stunden")bad.Add("Zeiten");if(Level(X0+Wide-24)!=1||Level(0)!=0)bad.Add("Regler");return string.Join("; ",bad.ToArray());
         }
         // Writes the values in use once more: shows whether Windows and the devices accept them, without changing anything.
         public static string Again(bool sound){
@@ -379,6 +396,59 @@ namespace DarkCrystal {
         public static string Values(){
             var t=new System.Text.StringBuilder();foreach(var p in Make())foreach(var r in p.Rows)if(r.Read!=null){var w=Stopwatch.StartNew();string v;try{var s=r.Read();v=s.Kind+" "+(s.Kind==Kind.Toggle?s.On?"an":"aus":s.Text)+(s.Options==null?"":" ["+string.Join(" | ",s.Options.ToArray())+"]");}catch(Exception ex){v="FEHLER "+(ex.InnerException??ex).Message;}t.AppendLine(p.Title+" / "+r.Title+": "+v+"  ("+w.ElapsedMilliseconds+" ms)");}return t.ToString();
         }
+    }
+
+    // Whatever opens the settings of Windows (tray, messages, other programs): the own window comes first. Only what was
+    // opened from there on purpose stays, and whatever was already open.
+    sealed class SettingsGate : IDisposable {
+        delegate void Event(IntPtr hook,uint what,IntPtr window,int item,int child,uint thread,uint time);
+        delegate bool Each(IntPtr window,IntPtr data);
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint from,uint to,IntPtr module,Event call,uint process,uint thread,uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Each call,IntPtr data);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,System.Text.StringBuilder text,int size);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string kind,string title);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int process);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        readonly Event call;readonly IntPtr hook;readonly HashSet<IntPtr> known=new HashSet<IntPtr>();volatile bool gone=false;
+        public SettingsGate(){EnumWindows(delegate(IntPtr w,IntPtr d){if(Frame(w)&&IsWindowVisible(w)&&Ours(w))known.Add(w);return true;},IntPtr.Zero);call=Seen;hook=SetWinEventHook(3,3,IntPtr.Zero,call,0,0,2);}
+        static bool Frame(IntPtr w){var b=new System.Text.StringBuilder(64);GetClassName(w,b,64);return b.ToString()=="ApplicationFrameWindow";}
+        static bool Ours(IntPtr w){
+            IntPtr core=FindWindowEx(w,IntPtr.Zero,"Windows.UI.Core.CoreWindow",null);if(core==IntPtr.Zero)return false;int id;GetWindowThreadProcessId(core,out id);
+            try{using(var p=Process.GetProcessById(id))return p.ProcessName.Equals("SystemSettings",StringComparison.OrdinalIgnoreCase);}catch(ArgumentException){return false;}catch(InvalidOperationException){return false;}
+        }
+        void Seen(IntPtr h,uint what,IntPtr window,int item,int child,uint thread,uint time){
+            if(!Frame(window))return;lock(known){known.RemoveWhere(delegate(IntPtr w){return !IsWindow(w);});if(!known.Add(window))return;}
+            ThreadPool.QueueUserWorkItem(delegate{try{Look1(window);}catch(Exception ex){Note.Log("Einstellungen von Windows: "+ex.Message);}});
+        }
+        [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr window,int what);
+        [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtr(IntPtr window,int what,IntPtr value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr window,int key,byte alpha,int flags);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window,System.Text.StringBuilder text,int size);
+        static bool Named1(IntPtr w){var b=new System.Text.StringBuilder(64);GetWindowText(w,b,64);string s=b.ToString();return s=="Einstellungen"||s=="Settings";}
+        // Out of sight while it is asked which page it shows, so nothing flashes up. It must never stay like that.
+        static void Veil(IntPtr w,bool on){long style=GetWindowLongPtr(w,-20).ToInt64();if(on){SetWindowLongPtr(w,-20,new IntPtr(style|0x80000));SetLayeredWindowAttributes(w,0,0,2);}else{SetLayeredWindowAttributes(w,0,255,2);SetWindowLongPtr(w,-20,new IntPtr(style&~0x80000L));}}
+        void Look1(IntPtr window){
+            int passed=Settings.Seconds-Desk.Get("SettingsPass",0);bool pass=passed>=0&&passed<20||!Settings.Wanted,veil=false;var t=Stopwatch.StartNew();
+            try{
+                while(!Ours(window)){if(!pass&&!veil&&Named1(window))Veil(window,veil=true);if(gone||t.ElapsedMilliseconds>4000||!IsWindow(window)){lock(known)known.Remove(window);return;}Thread.Sleep(25);}
+                if(pass)return;if(!veil)Veil(window,veil=true); // with a pass it stays in "known"
+                string target="";long since=-1;while(target.Length==0&&t.ElapsedMilliseconds<4500&&!gone&&IsWindow(window)){
+                    bool ready;target=Settings.Named(Heads(window,out ready));if(target.Length>0)break;if(ready&&since<0)since=t.ElapsedMilliseconds;if(since>=0&&t.ElapsedMilliseconds-since>600)break;Thread.Sleep(50);
+                }
+                if(gone)return;if(Settings.Take(target.Length==0?"ms-settings:":target)){PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero);lock(known)known.Remove(window);for(int i=0;i<20&&IsWindow(window)&&IsWindowVisible(window);i++)Thread.Sleep(50);}
+            }finally{if(veil&&IsWindow(window))Veil(window,false);}
+        }
+        // The path at the top, for example "System", "Bildschirm". ready: the window is built, the start page has no path.
+        public static List<string> Heads(IntPtr window,out bool ready){
+            var list=new List<string>();ready=false;try{
+                var root=System.Windows.Automation.AutomationElement.FromHandle(window);ready=root.FindFirst(System.Windows.Automation.TreeScope.Descendants,new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.AutomationIdProperty,"PermanentNavigationViewBreadcrumbBar"))!=null;
+                if(ready)foreach(System.Windows.Automation.AutomationElement e in root.FindAll(System.Windows.Automation.TreeScope.Descendants,new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ClassNameProperty,"Microsoft.UI.Xaml.Controls.BreadcrumbBarItem"))){string n=e.Current.Name;if(!string.IsNullOrEmpty(n))list.Add(n);}
+            }catch(System.Windows.Automation.ElementNotAvailableException){}catch(COMException){}return list;
+        }
+        public void Dispose(){gone=true;UnhookWinEvent(hook);}
     }
 
     // Windows + I opens the own window. Every other combination reaches Windows unchanged.

@@ -1,5 +1,6 @@
 {
   "vlc-3.0.23-win64.exe": {"url": "https://download.videolan.org/pub/videolan/vlc/3.0.23/win64/vlc-3.0.23-win64.exe", "signer": "VideoLAN"},
+  "googlechromestandaloneenterprise64.msi": {"url": "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi", "signer": "Google LLC"},
   "fdm_x64_setup.exe": {"url": "https://files2.freedownloadmanager.org/6/latest/fdm_x64_setup.exe", "signer": "Softdeluxe LLC"},
   "SteamSetup.exe": {"url": "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe", "signer": "Valve Corp."},
   "EpicInstaller-18.8.1.msi": {"url": "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi", "signer": "Epic Games Inc."},

@@ -1,5 +1,6 @@
 [
  {"Name":"VLC","File":"vlc-3.0.23-win64.exe","Arguments":"/S","Detect":"^VLC media player","Online":false,"Order":12},
+ {"Name":"Google Chrome","File":"googlechromestandaloneenterprise64.msi","Arguments":"","Detect":"^Google Chrome$","Online":false,"Order":4,"Msi":true},
  {"Name":"Free Download Manager","File":"fdm_x64_setup.exe","Arguments":"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS","Detect":"Free Download Manager","Online":false,"Completion":"Detection","CloseProcesses":["fdm"],"Order":5},
  {"Name":"Steam","File":"SteamSetup.exe","Arguments":"/S","Detect":"^Steam$","Online":false,"Order":11},
  {"Name":"Epic Games Launcher","File":"EpicInstaller-18.8.1.msi","Arguments":"","Detect":"Epic Games Launcher","Online":false,"Order":3,"Msi":true},

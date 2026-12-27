@@ -39,7 +39,7 @@ foreach($hash in (Get-Content "$payload\Installer-Hashes.json" -Raw | ConvertFro
 }
 [object[]]$apps=Get-Content (Join-Path $payload 'Apps.json') -Raw | ConvertFrom-Json
 $there=@(Get-ChildItem -LiteralPath "$payload\Apps" -File | ForEach-Object Name | Sort-Object) -join '|'
-if($apps.Count -ne 11 -or $there -ne (@($apps.File | Sort-Object) -join '|')){throw 'Installers on the ISO do not match the program list'}
+if($apps.Count -ne 12 -or $there -ne (@($apps.File | Sort-Object) -join '|')){throw 'Installers on the ISO do not match the program list'}
 $checks.Add('All 11 installer hashes match the supplied files; no other installer is included.')
 $fdm=@($apps|Where-Object Name -eq 'Free Download Manager')
 $battle=@($apps|Where-Object Name -eq 'Battle.net')

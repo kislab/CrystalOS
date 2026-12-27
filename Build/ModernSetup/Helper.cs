@@ -24,7 +24,7 @@ namespace DarkCrystal {
     sealed class Helper : ApplicationContext {
         [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};readonly Stopwatch age=Stopwatch.StartNew();
-        Glow glow;IntPtr glowHandle;Strip strip;IntPtr stripHandle;readonly Dictionary<string,Tile> tiles=new Dictionary<string,Tile>();readonly Dictionary<string,IntPtr> handles=new Dictionary<string,IntPtr>();Volume volume;Search search;Shots shots;Clip clip;Eye eye;NetWatch net;CopyBar copy;StartMenu start;SettingsKey settings;UsbSign usb;DateTime disks=DateTime.MinValue;bool driversChecked=false;int failed=0;
+        Glow glow;IntPtr glowHandle;Strip strip;IntPtr stripHandle;readonly Dictionary<string,Tile> tiles=new Dictionary<string,Tile>();readonly Dictionary<string,IntPtr> handles=new Dictionary<string,IntPtr>();Volume volume;Search search;Shots shots;Clip clip;Eye eye;NetWatch net;CopyBar copy;StartMenu start;SettingsKey settings;SettingsGate gate;UsbSign usb;DateTime disks=DateTime.MinValue;bool driversChecked=false;int failed=0;
         public Helper(){System.Threading.ThreadPool.QueueUserWorkItem(delegate{try{Symbols.Follow();}catch(Exception){}});timer.Tick+=delegate{Look();};timer.Start();Look();}
         static bool On(string name){return Desk.Get(name,1)==1;}
         // One broken part must not take the others with it, and must not be retried forever.
@@ -44,6 +44,7 @@ namespace DarkCrystal {
             Try(delegate{if(On("CopyBar")!=(copy!=null)){if(copy!=null){copy.Dispose();copy=null;}else copy=new CopyBar();}if(copy!=null)copy.Check();});
             Try(delegate{if(On("StartMenu")!=(start!=null)){if(start!=null){start.Dispose();start=null;}else start=new StartMenu(true);}if(start!=null)start.Check();});
             Try(delegate{if(On("Settings")!=(settings!=null)){if(settings!=null){settings.Dispose();settings=null;}else settings=new SettingsKey();}});
+            Try(delegate{if(On("Settings")!=(gate!=null)){if(gate!=null){gate.Dispose();gate=null;}else gate=new SettingsGate();}});
             Try(delegate{if(On("ShotNames")!=(shots!=null)){if(shots!=null){shots.Dispose();shots=null;}else shots=new Shots();}if(shots!=null)shots.Check();});
             Try(delegate{if(On("Clip")!=(clip!=null)){if(clip!=null){clip.Dispose();clip=null;}else clip=new Clip(true);}});
             Try(delegate{if(On("CamSign")!=(eye!=null)){if(eye!=null){eye.Dispose();eye=null;}else eye=new Eye();}if(eye!=null)eye.Check();});
@@ -434,7 +435,7 @@ namespace DarkCrystal {
         public static Note Window(List<string> list,string error){
             if(list==null)return new Note("Unklar","Die Treiber ließen sich nicht prüfen",new List<string>{error},null,null,true);
             if(list.Count==0)return new Note("Alles gut","Alle Geräte haben einen Treiber",new List<string>{"Windows meldet kein Gerät mit Problemen."},null,null,false);
-            return new Note(list.Count.ToString(),list.Count==1?"Ein Gerät braucht einen Treiber":"Diese Geräte brauchen einen Treiber",list,"Treiber suchen",delegate{Process.Start(new ProcessStartInfo("ms-settings:windowsupdate-optionalupdates"){UseShellExecute=true});},true);
+            return new Note(list.Count.ToString(),list.Count==1?"Ein Gerät braucht einen Treiber":"Diese Geräte brauchen einen Treiber",list,"Treiber suchen",delegate{Settings.Open("ms-settings:windowsupdate-optionalupdates");},true);
         }
     }
 

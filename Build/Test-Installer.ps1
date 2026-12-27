@@ -8,7 +8,7 @@ $dark=@($schemes | Where-Object Name -eq DarkCrystal)
 if($dark.Count -ne 1 -or $dark[0].Files.Count -ne 17){throw 'DarkCrystal selection failed'}
 foreach($file in $dark[0].Files){if(!(Test-Path -LiteralPath (Join-Path "$payload\Cursors" $file))){throw "Missing cursor $file"}}
 [object[]]$apps=Get-Content "$PSScriptRoot\Apps.json" -Raw | ConvertFrom-Json
-if($apps.Count -ne 11){throw 'Application JSON was not expanded correctly'}
+if($apps.Count -ne 12){throw 'Application JSON was not expanded correctly'}
 $base=Join-Path $suite 'Step\CustomSetup'
 New-Item -ItemType Directory -Path "$base\State","$base\Logs" -Force | Out-Null
 . "$PSScriptRoot\Installer-Common.ps1"
@@ -134,6 +134,6 @@ function Restart-Computer { Set-Content "$base\Logs\RestartCalled.txt" 'yes' }
     }
 }
 $global:LASTEXITCODE=0
-'PASS: PowerShell 5.1 JSON arrays, 72 schemes, 17 DarkCrystal roles, 11 apps, status updates, failure isolation, completion, retry and cleanup gating.'
+'PASS: PowerShell 5.1 JSON arrays, 72 schemes, 17 DarkCrystal roles, 12 apps, status updates, failure isolation, completion, retry and cleanup gating.'
 
 

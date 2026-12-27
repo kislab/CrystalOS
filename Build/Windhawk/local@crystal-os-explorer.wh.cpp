@@ -2,7 +2,7 @@
 // @id              crystal-os-explorer
 // @name            Crystal OS Explorer
 // @description     Der Explorer im Stil von Crystal OS: schwarzes Glas, goldene Linien, runde Reiter
-// @version         2.1.0
+// @version         2.2.0
 // @author          Crystal OS
 // @include         explorer.exe
 // @architecture    x86-64
@@ -26,6 +26,8 @@ Der Explorer im Stil von Crystal OS:
 * ein Fenster aus schwarzem Glas
 * runde Reiter, Adress- und Suchfeld als Kapsel, goldene Pfeile
 * Auswahl, Navigationsleiste, Symbole und Bildlaufleisten in der Akzentfarbe
+* ein eigenes Rechtsklick-Menü mit goldenen Symbolen und Tastenkürzeln, auch auf
+  dem Desktop
 * arbeitet mit StartAllBack zusammen, wenn dort die Windows-11-Ansicht gilt
 
 An- und abschalten: mit dem Schalter dieses Mods oder im Fenster "Crystal OS".
@@ -11456,8 +11458,1072 @@ DWORD WINAPI SizeofResource_Hook(HMODULE hModule, HRSRC hResInfo) {
 
     return SizeofResource_Original(hModule, hResInfo);
 }
+
+// ---------------------------------------------------------------------------
+// Own context menu: every entry is drawn here, everything else (keyboard, sub
+// menus, commands, entries of other programs) stays with Windows. While a menu
+// is open its entries are marked as drawn by the owner, afterwards they are put
+// back. Switch: HKCU\Software\CrystalOS, Menu.
+namespace crystal_menu {
+
+struct Item {
+    UINT id;
+    ULONG_PTR data;
+    UINT type;
+    HBITMAP bitmap;
+    std::wstring text;
+    std::wstring keys;
+    WCHAR sign;
+    bool separator;
+    bool sub;
+    bool measured;
+    int top;
+    int width;
+    int height;
+    int head;
+    int foot;
+};
+
+struct Popup {
+    HMENU menu;
+    HBRUSH back;
+    std::vector<Item> items;
+    int bottom;
+};
+
+struct Session {
+    HWND owner;
+    bool files = false;  // desktop or folder, only there the keys work
+    bool mute = false;   // the program does not want to hear of the menu
+    int dpi;
+    COLORREF back, over, line, ink, quiet, off, light;
+    HBRUSH brush;
+    HFONT text, small, signs, arrow;
+    std::list<Popup> popups;
+    std::vector<HWND> windows;
+    HHOOK hook;
+
+    int Px(int value) const { return MulDiv(value, dpi, 96); }
+};
+
+thread_local Session* g_session;
+std::atomic<int> g_open;
+std::atomic<HWND> g_openOwner;
+
+// The windows are joined once and stay so until this file is unloaded. Joining
+// and leaving for every menu ends in a circle as soon as another program has
+// kept the address in between.
+const UINT g_ask = RegisterWindowMessageW(L"CrystalOS.Menu.Joined");
+std::mutex g_joinedLock;
+std::vector<HWND> g_joined;
+thread_local int g_depth;
+
+struct Nest {
+    Nest() { g_depth++; }
+    ~Nest() { g_depth--; }
+};
+
+using Joined = LRESULT(CALLBACK*)(HWND, UINT, WPARAM, LPARAM, DWORD_PTR);
+
+void Join(HWND hWnd, Joined proc) {
+    if (SendMessageW(hWnd, g_ask, 0, 0) == 0x4D45) {
+        return;
+    }
+    if (WindhawkUtils::SetWindowSubclassFromAnyThread(hWnd, proc, 0)) {
+        std::lock_guard lock(g_joinedLock);
+        if (std::find(g_joined.begin(), g_joined.end(), hWnd) ==
+            g_joined.end()) {
+            g_joined.push_back(hWnd);
+        }
+    }
+}
+
+LRESULT Left(HWND hWnd, Joined proc, WPARAM wParam, LPARAM lParam) {
+    {
+        std::lock_guard lock(g_joinedLock);
+        std::erase(g_joined, hWnd);
+    }
+    LRESULT result = DefSubclassProc(hWnd, WM_NCDESTROY, wParam, lParam);
+    WindhawkUtils::RemoveWindowSubclassFromAnyThread(hWnd, proc);
+    return result;
+}
+
+bool Switch(PCWSTR name) {
+    DWORD value = 1;
+    DWORD size = sizeof(value);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\CrystalOS", name,
+                 RRF_RT_REG_DWORD, nullptr, &value, &size);
+    return value != 0;
+}
+
+// Entries of Windows by their name in German and English. A star at the end
+// stands for any continuation, one before it for any beginning.
+const struct {
+    PCWSTR name;
+    WCHAR sign;
+    PCWSTR keys;
+} kKnown[] = {
+    {L"Öffnen", 0xED25, L"Enter"},
+    {L"Open", 0xED25, L"Enter"},
+    {L"Öffnen mit*", 0xE7AC, L""},
+    {L"Open with*", 0xE7AC, L""},
+    {L"In neuem Fenster öffnen", 0xE78B, L""},
+    {L"Open in new window", 0xE78B, L""},
+    {L"In neuem Tab öffnen", 0xE8A7, L""},
+    {L"In neuer Registerkarte öffnen", 0xE8A7, L""},
+    {L"Open in new tab", 0xE8A7, L""},
+    {L"In neuem Prozess öffnen", 0xE78B, L""},
+    {L"Open in new process", 0xE78B, L""},
+    {L"Dateispeicherort öffnen", 0xE838, L""},
+    {L"Dateipfad öffnen", 0xE838, L""},
+    {L"Open file location", 0xE838, L""},
+    {L"Als Administrator ausführen", 0xE7EF, L""},
+    {L"Run as administrator", 0xE7EF, L""},
+    {L"Als anderer Benutzer ausführen", 0xE7EE, L""},
+    {L"Run as different user", 0xE7EE, L""},
+    {L"Mit PowerShell ausführen", 0xE756, L""},
+    {L"Run with PowerShell", 0xE756, L""},
+    {L"Behandeln von Kompatibilitätsproblemen", 0xE90F, L""},
+    {L"Troubleshoot compatibility", 0xE90F, L""},
+    {L"Bearbeiten*", 0xE70F, L""},
+    {L"Edit*", 0xE70F, L""},
+    {L"Drucken", 0xE749, L""},
+    {L"Print", 0xE749, L""},
+    {L"Vorschau", 0xE8FF, L""},
+    {L"An Schnellzugriff anheften", 0xE718, L""},
+    {L"Pin to Quick access", 0xE718, L""},
+    {L"Von Schnellzugriff lösen", 0xE77A, L""},
+    {L"Unpin from Quick access", 0xE77A, L""},
+    {L"An \"Start\" anheften", 0xE718, L""},
+    {L"An „Start“ anheften", 0xE718, L""},
+    {L"Pin to Start", 0xE718, L""},
+    {L"Von \"Start\" lösen", 0xE77A, L""},
+    {L"Von „Start“ lösen", 0xE77A, L""},
+    {L"Unpin from Start", 0xE77A, L""},
+    {L"An Taskleiste anheften", 0xE718, L""},
+    {L"Pin to taskbar", 0xE718, L""},
+    {L"Von Taskleiste lösen", 0xE77A, L""},
+    {L"Unpin from taskbar", 0xE77A, L""},
+    {L"Zu Favoriten hinzufügen", 0xE734, L""},
+    {L"An Startmenü anheften", 0xE718, L""},
+    {L"Von Startmenü lösen", 0xE77A, L""},
+    {L"Add to Favorites", 0xE734, L""},
+    {L"Aus Favoriten entfernen", 0xE735, L""},
+    {L"Remove from Favorites", 0xE735, L""},
+    {L"In Terminal öffnen", 0xE756, L""},
+    {L"Open in Terminal", 0xE756, L""},
+    {L"PowerShell-Fenster hier öffnen", 0xE756, L""},
+    {L"Eingabeaufforderung hier öffnen", 0xE756, L""},
+    {L"Zugriff gewähren auf", 0xE902, L""},
+    {L"Give access to", 0xE902, L""},
+    {L"In Bibliothek aufnehmen", 0xE8F1, L""},
+    {L"Include in library", 0xE8F1, L""},
+    {L"Vorgängerversionen wiederherstellen", 0xE81C, L""},
+    {L"Restore previous versions", 0xE81C, L""},
+    {L"Senden an", 0xE724, L""},
+    {L"Send to", 0xE724, L""},
+    {L"Freigabe", 0xE72D, L""},
+    {L"Freigeben", 0xE72D, L""},
+    {L"Teilen", 0xE72D, L""},
+    {L"Share", 0xE72D, L""},
+    {L"Alle extrahieren*", 0xE7B8, L""},
+    {L"Extract All*", 0xE7B8, L""},
+    {L"Komprimieren*", 0xE7B8, L""},
+    {L"Compress*", 0xE7B8, L""},
+    {L"Als Pfad kopieren", 0xE8C8, L"Strg + Umschalt + C"},
+    {L"Copy as path", 0xE8C8, L"Ctrl + Shift + C"},
+    {L"Ausschneiden", 0xE8C6, L"Strg + X"},
+    {L"Cut", 0xE8C6, L"Ctrl + X"},
+    {L"Kopieren", 0xE8C8, L"Strg + C"},
+    {L"Copy", 0xE8C8, L"Ctrl + C"},
+    {L"Einfügen", 0xE77F, L"Strg + V"},
+    {L"Paste", 0xE77F, L"Ctrl + V"},
+    {L"Verknüpfung einfügen", 0xE71B, L""},
+    {L"Paste shortcut", 0xE71B, L""},
+    {L"Verknüpfung erstellen", 0xE71B, L""},
+    {L"Verknüpfungen hier erstellen", 0xE71B, L""},
+    {L"Create shortcut*", 0xE71B, L""},
+    {L"Hierher kopieren", 0xE8C8, L""},
+    {L"Copy here", 0xE8C8, L""},
+    {L"Hierher verschieben", 0xE8DE, L""},
+    {L"Move here", 0xE8DE, L""},
+    {L"Abbrechen", 0xE711, L"Esc"},
+    {L"Cancel", 0xE711, L"Esc"},
+    {L"Löschen", 0xE74D, L"Entf"},
+    {L"Delete", 0xE74D, L"Del"},
+    {L"Umbenennen", 0xE8AC, L"F2"},
+    {L"Rename", 0xE8AC, L"F2"},
+    {L"Eigenschaften", 0xE946, L"Alt + Enter"},
+    {L"Properties", 0xE946, L"Alt + Enter"},
+    {L"Ansicht", 0xE8A9, L""},
+    {L"View", 0xE8A9, L""},
+    {L"Sortieren nach", 0xE8CB, L""},
+    {L"Sort by", 0xE8CB, L""},
+    {L"Gruppieren nach", 0xF168, L""},
+    {L"Group by", 0xF168, L""},
+    {L"Aktualisieren", 0xE72C, L"F5"},
+    {L"Refresh", 0xE72C, L"F5"},
+    {L"Ordner anpassen*", 0xE771, L""},
+    {L"Diesen Ordner anpassen*", 0xE771, L""},
+    {L"Customize this folder*", 0xE771, L""},
+    {L"Neu", 0xE710, L""},
+    {L"New", 0xE710, L""},
+    {L"Ordner", 0xE8B7, L"Strg + Umschalt + N"},
+    {L"Folder", 0xE8B7, L"Ctrl + Shift + N"},
+    {L"Verknüpfung", 0xE71B, L""},
+    {L"Shortcut", 0xE71B, L""},
+    {L"Textdokument", 0xE8A5, L""},
+    {L"Text Document", 0xE8A5, L""},
+    {L"Bitmap*", 0xE91B, L""},
+    {L"ZIP-komprimierter Ordner", 0xE7B8, L""},
+    {L"Compressed (zipped) Folder", 0xE7B8, L""},
+    {L"Anzeigeeinstellungen", 0xE7F4, L""},
+    {L"Display settings", 0xE7F4, L""},
+    {L"Anpassen", 0xE771, L""},
+    {L"Personalize", 0xE771, L""},
+    {L"Task-Manager", 0xE9D9, L""},
+    {L"Task Manager", 0xE9D9, L""},
+    {L"Desktop anzeigen", 0xE8FC, L""},
+    {L"Show the desktop", 0xE8FC, L""},
+    {L"Suchen", 0xE721, L""},
+    {L"Search", 0xE721, L""},
+    {L"Sound-Einstellungen öffnen", 0xE713, L""},
+    {L"Open Sound settings", 0xE713, L""},
+    {L"Lautstärkemixer öffnen", 0xE767, L""},
+    {L"Open Volume mixer", 0xE767, L""},
+    {L"Sounds", 0xE8D6, L""},
+    {L"Raumklang*", 0xE7F6, L""},
+    {L"Spatial sound*", 0xE7F6, L""},
+    {L"Soundprobleme behandeln", 0xE90F, L""},
+    {L"Troubleshoot sound problems", 0xE90F, L""},
+    {L"Netzwerkverbindungen", 0xE968, L""},
+    {L"Network connections", 0xE968, L""},
+    {L"Netzwerk- und Interneteinstellungen*", 0xE713, L""},
+    {L"Network and Internet settings*", 0xE713, L""},
+    {L"Datum/Uhrzeit ändern", 0xE787, L""},
+    {L"Datum und Uhrzeit anpassen", 0xE787, L""},
+    {L"Adjust date*", 0xE787, L""},
+    {L"Benachrichtigungssymbole anpassen", 0xE771, L""},
+    {L"Customize notification icons", 0xE771, L""},
+    {L"Taskleisteneinstellungen", 0xE713, L""},
+    {L"Taskbar settings", 0xE713, L""},
+    {L"Papierkorb leeren", 0xE74D, L""},
+    {L"Empty Recycle Bin", 0xE74D, L""},
+    {L"Wiederherstellen", 0xE845, L""},
+    {L"Restore", 0xE845, L""},
+    {L"Rückgängig*", 0xE7A7, L"Strg + Z"},
+    {L"Undo*", 0xE7A7, L"Ctrl + Z"},
+    {L"*rückgängig machen", 0xE7A7, L"Strg + Z"},
+    {L"*wiederholen", 0xE7A6, L"Strg + Y"},
+    {L"*Wiedergabeliste hinzufügen", 0xE8FD, L""},
+    {L"*playlist", 0xE8FD, L""},
+    {L"Mit * wiedergeben", 0xE768, L""},
+    {L"Play with*", 0xE768, L""},
+    {L"Wiederholen*", 0xE7A6, L"Strg + Y"},
+    {L"Redo*", 0xE7A6, L"Ctrl + Y"},
+    {L"Als Desktophintergrund festlegen", 0xE91B, L""},
+    {L"Set as desktop background", 0xE91B, L""},
+    {L"Nach rechts drehen", 0xE7AD, L""},
+    {L"Rotate right", 0xE7AD, L""},
+    {L"Nach links drehen", 0xE7AD, L""},
+    {L"Rotate left", 0xE7AD, L""},
+    {L"Auf Gerät wiedergeben", 0xEC15, L""},
+    {L"Cast to Device", 0xEC15, L""},
+    {L"Netzlaufwerk verbinden*", 0xE8CE, L""},
+    {L"Map network drive*", 0xE8CE, L""},
+    {L"Netzlaufwerk trennen*", 0xE8CD, L""},
+    {L"Trennen", 0xE8CD, L""},
+    {L"Disconnect*", 0xE8CD, L""},
+    {L"Netzwerkadresse hinzufügen", 0xE774, L""},
+    {L"Add a network location", 0xE774, L""},
+    {L"Verwalten", 0xE912, L""},
+    {L"Manage", 0xE912, L""},
+    {L"Formatieren*", 0xEDA2, L""},
+    {L"Format*", 0xEDA2, L""},
+    {L"Auswerfen", 0xF847, L""},
+    {L"Eject", 0xF847, L""},
+    {L"Bereitstellen", 0xE958, L""},
+    {L"Mount", 0xE958, L""},
+    {L"Installieren", 0xE896, L""},
+    {L"Install", 0xE896, L""},
+    {L"Deinstallieren", 0xE74D, L""},
+    {L"Uninstall", 0xE74D, L""},
+    {L"Mit Microsoft Defender überprüfen*", 0xEA18, L""},
+    {L"Scan with Microsoft Defender*", 0xEA18, L""},
+};
+
+// "&Neu ..." becomes "Neu", an ampersand that is meant stays.
+std::wstring Plain(std::wstring_view text) {
+    std::wstring plain;
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] == L'&' && i + 1 < text.size()) {
+            i++;
+        }
+        plain += text[i] == 0xA0 ? L' ' : text[i];
+    }
+    while (!plain.empty() && (plain.back() == L'.' || plain.back() == L' ' ||
+                              plain.back() == 0x2026)) {
+        plain.pop_back();
+    }
+    return plain;
+}
+
+bool Same(const std::wstring& text, PCWSTR name) {
+    auto equal = [](PCWSTR a, PCWSTR b, size_t length) {
+        return CompareStringOrdinal(a, (int)length, b, (int)length, TRUE) ==
+               CSTR_EQUAL;
+    };
+    size_t length = wcslen(name);
+    PCWSTR star = wcschr(name, L'*');
+    if (!star) {
+        return text.size() == length && equal(text.c_str(), name, length);
+    }
+    size_t head = star - name;
+    size_t tail = length - head - 1;
+    return text.size() >= head + tail && equal(text.c_str(), name, head) &&
+           equal(text.c_str() + text.size() - tail, star + 1, tail);
+}
+COLORREF Mix(COLORREF a, COLORREF b, int percent) {
+    auto one = [&](int shift) {
+        int x = a >> shift & 255;
+        int y = b >> shift & 255;
+        return (COLORREF)(x + (y - x) * percent / 100) << shift;
+    };
+    return one(0) | one(8) | one(16);
+}
+
+Popup* Find(HMENU menu) {
+    for (auto& popup : g_session->popups) {
+        if (popup.menu == menu) {
+            return &popup;
+        }
+    }
+    return nullptr;
+}
+
+void PutBack(Popup& popup) {
+    if (!IsMenu(popup.menu)) {
+        return;
+    }
+    int count = GetMenuItemCount(popup.menu);
+    for (int i = 0; i < count; i++) {
+        MENUITEMINFOW info{sizeof(info), MIIM_FTYPE | MIIM_ID | MIIM_DATA |
+                                             MIIM_BITMAP};
+        if (GetMenuItemInfoW(popup.menu, i, TRUE, &info) &&
+            (info.fType & MFT_OWNERDRAW)) {
+            info.fMask = MIIM_FTYPE;
+            info.fType &= ~MFT_OWNERDRAW;
+            if (!info.hbmpItem) {
+                for (const auto& item : popup.items) {
+                    if (item.id == info.wID && item.data == info.dwItemData &&
+                        item.bitmap) {
+                        info.fMask |= MIIM_BITMAP;
+                        info.hbmpItem = item.bitmap;
+                        break;
+                    }
+                }
+            }
+            SetMenuItemInfoW(popup.menu, i, TRUE, &info);
+        }
+    }
+    MENUINFO back{sizeof(back), MIM_BACKGROUND};
+    back.hbrBack = popup.back;
+    SetMenuInfo(popup.menu, &back);
+}
+
+void Close(HMENU menu) {
+    auto& popups = g_session->popups;
+    for (auto it = popups.begin(); it != popups.end(); ++it) {
+        if (it->menu == menu) {
+            PutBack(*it);
+            popups.erase(it);
+            return;
+        }
+    }
+}
+
+void Take(HMENU menu) {
+    Close(menu);
+    int count = GetMenuItemCount(menu);
+    if (count <= 0) {
+        return;
+    }
+
+    Popup popup{menu};
+    WCHAR text[512];
+    for (int i = 0; i < count; i++) {
+        *text = 0;
+        MENUITEMINFOW info{sizeof(info), MIIM_FTYPE | MIIM_ID | MIIM_DATA |
+                                             MIIM_SUBMENU | MIIM_BITMAP |
+                                             MIIM_STRING};
+        info.dwTypeData = text;
+        info.cch = ARRAYSIZE(text);
+        if (!GetMenuItemInfoW(menu, i, TRUE, &info)) {
+            return;
+        }
+
+        Item item{};
+        item.id = info.wID;
+        item.data = info.dwItemData;
+        item.type = info.fType;
+        item.bitmap = info.hbmpItem;
+        item.sub = info.hSubMenu != nullptr;
+        item.separator = info.fType & MFT_SEPARATOR;
+        // A program that draws its entries itself keeps the whole menu.
+        if (info.fType & (MFT_OWNERDRAW | MFT_MENUBARBREAK | MFT_MENUBREAK)) {
+            return;
+        }
+        if (!item.separator) {
+            std::wstring_view all = text;
+            size_t tab = all.find(L'\t');
+            item.text = all.substr(0, tab);
+            // Only a picture and no text: nothing that could be drawn here.
+            if (item.text.empty() && item.bitmap) {
+                return;
+            }
+            std::wstring plain = Plain(item.text);
+            for (const auto& known : kKnown) {
+                if (Same(plain, known.name)) {
+                    item.sign = known.sign;
+                    if (g_session->files) {
+                        item.keys = known.keys;
+                    }
+                    break;
+                }
+            }
+            if (tab != all.npos) {
+                // "Strg+Z" is written like the others here.
+                item.keys.clear();
+                for (WCHAR c : all.substr(tab + 1)) {
+                    if (c == L'+' && !item.keys.empty() &&
+                        item.keys.back() != L' ') {
+                        item.keys += L" + ";
+                    } else if (c != L' ' || item.keys.empty() ||
+                               item.keys.back() != L' ') {
+                        item.keys += c;
+                    }
+                }
+            }
+        }
+        popup.items.push_back(std::move(item));
+    }
+
+    popup.items.front().head = g_session->Px(4);
+    popup.items.back().foot = g_session->Px(4);
+
+    for (int i = 0; i < count; i++) {
+        // With a picture Windows would take the height of the picture for the
+        // entry, so it is kept here meanwhile.
+        MENUITEMINFOW info{sizeof(info), MIIM_FTYPE | MIIM_BITMAP};
+        info.fType = popup.items[i].type | MFT_OWNERDRAW;
+        SetMenuItemInfoW(menu, i, TRUE, &info);
+    }
+
+    MENUINFO back{sizeof(back), MIM_BACKGROUND};
+    GetMenuInfo(menu, &back);
+    popup.back = back.hbrBack;
+    back.hbrBack = g_session->brush;
+    SetMenuInfo(menu, &back);
+    g_session->popups.push_back(std::move(popup));
+}
+
+int Width(HDC dc, HFONT font, const std::wstring& text) {
+    RECT area{};
+    HGDIOBJ old = SelectObject(dc, font);
+    DrawTextW(dc, text.c_str(), (int)text.size(), &area,
+              DT_CALCRECT | DT_SINGLELINE);
+    SelectObject(dc, old);
+    return area.right;
+}
+
+bool Measure(MEASUREITEMSTRUCT* measure) {
+    Session& s = *g_session;
+    for (auto popup = s.popups.rbegin(); popup != s.popups.rend(); ++popup) {
+        Item* before = nullptr;
+        for (auto& item : popup->items) {
+            if (item.id != measure->itemID ||
+                item.data != measure->itemData) {
+                continue;
+            }
+            if (item.measured) {
+                before = &item;
+                continue;
+            }
+
+            item.measured = true;
+            item.top = popup->bottom;
+            measure->itemHeight =
+                s.Px(item.separator ? 13 : 33) + item.head + item.foot;
+            measure->itemWidth = s.Px(item.separator ? 40 : 225);
+            if (!item.separator) {
+                HDC dc = GetDC(nullptr);
+                int width = Width(dc, s.text, item.text) + s.Px(74);
+                if (!item.keys.empty()) {
+                    width += Width(dc, s.small, item.keys) + s.Px(26);
+                }
+                ReleaseDC(nullptr, dc);
+                measure->itemWidth =
+                    std::clamp<int>(width, measure->itemWidth, s.Px(560));
+            }
+            popup->bottom += measure->itemHeight;
+            item.width = measure->itemWidth;
+            item.height = measure->itemHeight;
+            return true;
+        }
+        // Entries with a picture are asked for twice.
+        if (before) {
+            measure->itemWidth = before->width;
+            measure->itemHeight = before->height;
+            return true;
+        }
+    }
+    return false;
+}
+
+// A rounded area with soft edges, straight into the picture.
+void Round(DWORD* bits, int stride, int height, RECT r, float radius,
+           COLORREF color) {
+    float cx = (r.left + r.right) / 2.f;
+    float cy = (r.top + r.bottom) / 2.f;
+    float hx = (r.right - r.left) / 2.f - radius;
+    float hy = (r.bottom - r.top) / 2.f - radius;
+    for (int y = std::max(0, (int)r.top); y < std::min(height, (int)r.bottom);
+         y++) {
+        for (int x = std::max(0, (int)r.left);
+             x < std::min(stride, (int)r.right); x++) {
+            float dx = std::max(std::fabs(x + .5f - cx) - hx, 0.f);
+            float dy = std::max(std::fabs(y + .5f - cy) - hy, 0.f);
+            float cover = std::clamp(
+                radius - std::sqrt(dx * dx + dy * dy) + .5f, 0.f, 1.f);
+            DWORD& pixel = bits[y * stride + x];
+            auto one = [&](int shift, int to) {
+                int from = pixel >> shift & 255;
+                return (DWORD)(from + (to - from) * cover + .5f) << shift;
+            };
+            pixel = one(0, GetBValue(color)) | one(8, GetGValue(color)) |
+                    one(16, GetRValue(color));
+        }
+    }
+}
+
+void Write(HDC dc, HFONT font, COLORREF color, const std::wstring& text,
+           RECT area, UINT format) {
+    HGDIOBJ old = SelectObject(dc, font);
+    SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), (int)text.size(), &area,
+              format | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    SelectObject(dc, old);
+}
+
+// The picture another program gave its entry.
+void Picture(HWND hWnd, HDC dc, HBITMAP bitmap, const DRAWITEMSTRUCT* draw,
+             RECT area) {
+    if (bitmap == HBMMENU_CALLBACK) {
+        MEASUREITEMSTRUCT size{ODT_MENU, 0, draw->itemID, 0, 0,
+                               draw->itemData};
+        DefSubclassProc(hWnd, WM_MEASUREITEM, 0, (LPARAM)&size);
+        DRAWITEMSTRUCT own = *draw;
+        own.hDC = dc;
+        own.rcItem = area;
+        own.itemState &= ~ODS_SELECTED;
+        int saved = SaveDC(dc);
+        DefSubclassProc(hWnd, WM_DRAWITEM, 0, (LPARAM)&own);
+        RestoreDC(dc, saved);
+        return;
+    }
+
+    BITMAP info;
+    if ((ULONG_PTR)bitmap <= 16 || !GetObjectW(bitmap, sizeof(info), &info) ||
+        info.bmWidth <= 0 || info.bmHeight <= 0) {
+        return;
+    }
+    int height = std::min(area.bottom - area.top, (LONG)info.bmHeight);
+    int width = std::min(area.right - area.left,
+                         (LONG)MulDiv(info.bmWidth, height, info.bmHeight));
+    int x = (area.left + area.right - width) / 2;
+    int y = (area.top + area.bottom - height) / 2;
+    HDC source = CreateCompatibleDC(dc);
+    HGDIOBJ old = SelectObject(source, bitmap);
+    SetStretchBltMode(dc, HALFTONE);
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    if (info.bmBitsPixel != 32 ||
+        !AlphaBlend(dc, x, y, width, height, source, 0, 0, info.bmWidth,
+                    info.bmHeight, blend)) {
+        TransparentBlt(dc, x, y, width, height, source, 0, 0, info.bmWidth,
+                       info.bmHeight, GetPixel(source, 0, 0));
+    }
+    SelectObject(source, old);
+    DeleteDC(source);
+}
+
+bool Draw(HWND hWnd, const DRAWITEMSTRUCT* draw) {
+    Session& s = *g_session;
+    Popup* popup = Find((HMENU)draw->hwndItem);
+    if (!popup) {
+        return false;
+    }
+    const Item* item = nullptr;
+    for (const auto& one : popup->items) {
+        if (one.id == draw->itemID && one.data == draw->itemData &&
+            (!item || std::abs(one.top - draw->rcItem.top) <
+                          std::abs(item->top - draw->rcItem.top))) {
+            item = &one;
+        }
+    }
+    if (!item) {
+        return false;
+    }
+
+    int width = draw->rcItem.right - draw->rcItem.left;
+    int height = draw->rcItem.bottom - draw->rcItem.top;
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB};
+    DWORD* bits = nullptr;
+    HDC dc = CreateCompatibleDC(draw->hDC);
+    HBITMAP picture = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS,
+                                            (void**)&bits, nullptr, 0)
+                         : nullptr;
+    if (!picture) {
+        DeleteDC(dc);
+        return false;
+    }
+    HGDIOBJ oldPicture = SelectObject(dc, picture);
+    auto swap = [](COLORREF c) {
+        return (DWORD)(GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c));
+    };
+    std::fill_n(bits, width * height, swap(s.back));
+
+    RECT row{0, item->head, width, height - item->foot};
+    if (item->separator) {
+        int y = (row.top + row.bottom) / 2;
+        for (int x = s.Px(12); x < width - s.Px(12); x++) {
+            bits[y * width + x] = swap(s.line);
+        }
+    } else {
+        bool off = draw->itemState & (ODS_GRAYED | ODS_DISABLED);
+        bool lit = (draw->itemState & ODS_SELECTED) && !off;
+        if (lit) {
+            RECT area{s.Px(4), row.top, width - s.Px(4), row.bottom};
+            Round(bits, width, height, area, (float)s.Px(8), s.over);
+            int middle = (row.top + row.bottom) / 2;
+            RECT mark{s.Px(4), middle - s.Px(8), s.Px(4) + std::max(2, s.Px(3)),
+                      middle + s.Px(8)};
+            Round(bits, width, height, mark, s.dpi / 96.f * 1.5f, s.light);
+        }
+
+        SetBkMode(dc, TRANSPARENT);
+        RECT sign{s.Px(14), row.top, s.Px(36), row.bottom};
+        if (draw->itemState & ODS_CHECKED) {
+            Write(dc, s.signs, off ? s.off : s.light,
+                  std::wstring(1, item->type & MFT_RADIOCHECK ? 0xE915 : 0xE73E),
+                  sign, DT_CENTER | DT_NOPREFIX);
+        } else if (item->sign) {
+            Write(dc, s.signs, off ? s.off : s.light,
+                  std::wstring(1, item->sign), sign, DT_CENTER | DT_NOPREFIX);
+        } else if (item->bitmap) {
+            int size = s.Px(16);
+            int x = (sign.left + sign.right - size) / 2;
+            int y = (row.top + row.bottom - size) / 2;
+            GdiFlush();
+            Picture(hWnd, dc, item->bitmap, draw,
+                    {x, y, x + size, y + size});
+        }
+
+        RECT text{s.Px(48), row.top - s.Px(1), width - s.Px(18),
+                  row.bottom - s.Px(1)};
+        if (item->sub) {
+            RECT arrow{width - s.Px(32), row.top, width - s.Px(12), row.bottom};
+            Write(dc, s.arrow, off ? s.off : lit ? s.light : s.quiet,
+                  std::wstring(1, 0xE76C), arrow, DT_CENTER | DT_NOPREFIX);
+        } else if (!item->keys.empty()) {
+            Write(dc, s.small, off ? s.off : s.quiet, item->keys, text,
+                  DT_RIGHT | DT_NOPREFIX);
+        }
+        Write(dc, s.text, off ? s.off : lit ? s.light : s.ink, item->text, text,
+              DT_LEFT |
+                  (draw->itemState & ODS_NOACCEL ? DT_HIDEPREFIX : 0));
+    }
+
+    GdiFlush();
+    BitBlt(draw->hDC, draw->rcItem.left, draw->rcItem.top, width, height, dc, 0,
+           0, SRCCOPY);
+    SelectObject(dc, oldPicture);
+    DeleteObject(picture);
+    DeleteDC(dc);
+    // Windows would paint its own arrow over entries with a sub menu.
+    ExcludeClipRect(draw->hDC, draw->rcItem.left, draw->rcItem.top,
+                    draw->rcItem.right, draw->rcItem.bottom);
+    return true;
+}
+
+// The narrow edge around the entries belongs to the window of the menu.
+void Edge(HWND hWnd, HDC dc) {
+    if (!g_session || !dc) {
+        return;
+    }
+    RECT window;
+    RECT client;
+    GetWindowRect(hWnd, &window);
+    GetClientRect(hWnd, &client);
+    MapWindowPoints(hWnd, nullptr, (POINT*)&client, 2);
+    OffsetRect(&client, -window.left, -window.top);
+    OffsetRect(&window, -window.left, -window.top);
+    int saved = SaveDC(dc);
+    ExcludeClipRect(dc, client.left, client.top, client.right, client.bottom);
+    FillRect(dc, &window, g_session->brush);
+    HBRUSH line = CreateSolidBrush(g_session->line);
+    FrameRect(dc, &window, line);
+    DeleteObject(line);
+    RestoreDC(dc, saved);
+}
+
+LRESULT CALLBACK MenuWindow(HWND hWnd, UINT message, WPARAM wParam,
+                            LPARAM lParam, DWORD_PTR) {
+    Nest nest;
+    if (g_depth > 60) {
+        return DefWindowProcW(hWnd, message, wParam, lParam);
+    }
+    if (message == g_ask) {
+        return 0x4D45;
+    }
+    if (message == WM_NCDESTROY) {
+        if (g_session) {
+            std::erase(g_session->windows, hWnd);
+        }
+        return Left(hWnd, MenuWindow, wParam, lParam);
+    }
+    LRESULT result = DefSubclassProc(hWnd, message, wParam, lParam);
+    if (message == WM_NCPAINT) {
+        HDC dc = GetWindowDC(hWnd);
+        Edge(hWnd, dc);
+        ReleaseDC(hWnd, dc);
+    } else if (message == WM_PRINT && (lParam & PRF_NONCLIENT)) {
+        Edge(hWnd, (HDC)wParam);
+    }
+    return result;
+}
+
+LRESULT CALLBACK Watch(int code, WPARAM wParam, LPARAM lParam) {
+    Session* s = g_session;
+    if (code == HC_ACTION && s) {
+        HWND hWnd = ((CWPSTRUCT*)lParam)->hwnd;
+        if (GetClassLongPtrW(hWnd, GCW_ATOM) == 32768 &&
+            ((CWPSTRUCT*)lParam)->message != WM_NCDESTROY &&
+            ((CWPSTRUCT*)lParam)->message != g_ask &&
+            std::find(s->windows.begin(), s->windows.end(), hWnd) ==
+                s->windows.end()) {
+            s->windows.push_back(hWnd);
+            Join(hWnd, MenuWindow);
+            DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner,
+                                  sizeof(corner));
+            DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, &s->line,
+                                  sizeof(s->line));
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// Underlined letters: Windows leaves them to whoever draws the entries.
+LRESULT Letter(HMENU menu, WCHAR key) {
+    Popup* popup = Find(menu);
+    if (!popup) {
+        return 0;
+    }
+    auto upper = [](WCHAR c) {
+        return (WCHAR)(ULONG_PTR)CharUpperW((LPWSTR)(ULONG_PTR)c);
+    };
+    int selected = -1;
+    std::vector<int> hits;
+    for (int i = 0; i < (int)popup->items.size(); i++) {
+        const std::wstring& text = popup->items[i].text;
+        if (GetMenuState(menu, i, MF_BYPOSITION) & MF_HILITE) {
+            selected = i;
+        }
+        for (size_t k = 0; k + 1 < text.size(); k++) {
+            if (text[k] == L'&') {
+                if (text[k + 1] != L'&' && upper(text[k + 1]) == upper(key)) {
+                    hits.push_back(i);
+                    break;
+                }
+                k++;
+            }
+        }
+    }
+    if (hits.empty()) {
+        return 0;
+    }
+    if (hits.size() == 1) {
+        return MAKELRESULT(hits[0], MNC_EXECUTE);
+    }
+    for (int hit : hits) {
+        if (hit > selected) {
+            return MAKELRESULT(hit, MNC_SELECT);
+        }
+    }
+    return MAKELRESULT(hits[0], MNC_SELECT);
+}
+
+LRESULT CALLBACK Owner(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam,
+                       DWORD_PTR) {
+    Nest nest;
+    if (g_depth > 60) {
+        return DefWindowProcW(hWnd, message, wParam, lParam);
+    }
+    if (message == g_ask) {
+        return 0x4D45;
+    }
+    if (message == WM_NCDESTROY) {
+        return Left(hWnd, Owner, wParam, lParam);
+    }
+    if (g_session && g_session->owner == hWnd) {
+        switch (message) {
+            case WM_INITMENUPOPUP: {
+                LRESULT result =
+                    g_session->mute
+                        ? 0
+                        : DefSubclassProc(hWnd, message, wParam, lParam);
+                if (!HIWORD(lParam)) {
+                    Take((HMENU)wParam);
+                }
+                return result;
+            }
+            case WM_UNINITMENUPOPUP:
+                Close((HMENU)wParam);
+                if (g_session->mute) {
+                    return 0;
+                }
+                break;
+            case WM_INITMENU:
+            case WM_MENUSELECT:
+            case WM_ENTERIDLE:
+            case WM_ENTERMENULOOP:
+            case WM_EXITMENULOOP:
+                if (g_session->mute) {
+                    return 0;
+                }
+                break;
+            case WM_MEASUREITEM:
+                if (!wParam &&
+                    ((MEASUREITEMSTRUCT*)lParam)->CtlType == ODT_MENU &&
+                    Measure((MEASUREITEMSTRUCT*)lParam)) {
+                    return TRUE;
+                }
+                break;
+            case WM_DRAWITEM:
+                if (!wParam &&
+                    ((DRAWITEMSTRUCT*)lParam)->CtlType == ODT_MENU &&
+                    Draw(hWnd, (DRAWITEMSTRUCT*)lParam)) {
+                    return TRUE;
+                }
+                break;
+            case WM_MENUCHAR: {
+                LRESULT result =
+                    g_session->mute
+                        ? 0
+                        : DefSubclassProc(hWnd, message, wParam, lParam);
+                return HIWORD(result)
+                           ? result
+                           : Letter((HMENU)lParam, LOWORD(wParam));
+            }
+        }
+    }
+    return DefSubclassProc(hWnd, message, wParam, lParam);
+}
+
+HFONT Font(PCWSTR name, int size) {
+    return CreateFontW(-size, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                       CLEARTYPE_NATURAL_QUALITY, DEFAULT_PITCH, name);
+}
+
+// Entries that lead to the settings of Windows open the own window instead, as
+// long as "Eigene Einstellungen" is switched on.
+const struct {
+    PCWSTR name;
+    PCWSTR page;
+} kSettings[] = {
+    {L"Anzeigeeinstellungen", L"display"},
+    {L"Display settings", L"display"},
+    {L"Anpassen", L"personalization"},
+    {L"Personalize", L"personalization"},
+    {L"Taskleisteneinstellungen", L"taskbar"},
+    {L"Taskleisten-Einstellungen", L"taskbar"},
+    {L"Taskbar settings", L"taskbar"},
+    {L"Sound-Einstellungen öffnen", L"sound"},
+    {L"Open Sound settings", L"sound"},
+    {L"Soundeinstellungen", L"sound"},
+    {L"Soundeinstellungen öffnen", L"sound"},
+    {L"Sound settings", L"sound"},
+    {L"Netzwerk- und Interneteinstellungen", L"network"},
+    {L"Netzwerk- und Interneteinstellungen öffnen", L"network"},
+    {L"Network and Internet settings", L"network"},
+    {L"Datum und Uhrzeit anpassen", L"dateandtime"},
+    {L"Datum/Uhrzeit ändern", L"dateandtime"},
+    {L"Adjust date and time", L"dateandtime"},
+    {L"Benachrichtigungseinstellungen", L"notifications"},
+    {L"Notification settings", L"notifications"},
+};
+
+bool OpenSettings(HMENU menu, UINT command) {
+    WCHAR text[256];
+    if (!GetMenuStringW(menu, command, text, ARRAYSIZE(text), MF_BYCOMMAND)) {
+        return false;
+    }
+    std::wstring plain = Plain(text);
+    for (const auto& entry : kSettings) {
+        if (!Same(plain, entry.name)) {
+            continue;
+        }
+        WCHAR program[MAX_PATH];
+        if (!Switch(L"Settings") ||
+            !ExpandEnvironmentStringsW(
+                L"%SystemDrive%\\CustomSetup\\CrystalPanel.exe", program,
+                ARRAYSIZE(program)) ||
+            GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES) {
+            return false;
+        }
+        std::wstring line = L"\"";
+        line += program;
+        line += L"\" --settings ms-settings:";
+        line += entry.page;
+        AllowSetForegroundWindow(ASFW_ANY);
+        STARTUPINFOW start{sizeof(start)};
+        PROCESS_INFORMATION process;
+        if (!CreateProcessW(program, line.data(), nullptr, nullptr, FALSE, 0,
+                            nullptr, nullptr, &start, &process)) {
+            return false;
+        }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return true;
+    }
+    return false;
+}
+
+template <typename Show>
+BOOL Run(HMENU menu, UINT flags, HWND owner, Show show) {
+    if (g_session ||
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        return show(flags);
+    }
+
+    // Without messages nothing could be drawn. When the choice is returned
+    // anyway, they are asked for here and kept from the program.
+    bool mute = flags & TPM_NONOTIFY;
+    BOOL result;
+    if ((mute && !(flags & TPM_RETURNCMD)) || !Switch(L"Menu")) {
+        result = show(flags);
+    } else {
+        flags &= ~TPM_NONOTIFY;
+        Session s{owner};
+        s.mute = mute;
+        WCHAR name[64] = L"";
+        GetClassNameW(GetAncestor(owner, GA_ROOT), name, ARRAYSIZE(name));
+        s.files = !wcscmp(name, L"CabinetWClass") ||
+                  !wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW");
+        s.dpi = GetDpiForWindow(owner);
+        if (!s.dpi) {
+            s.dpi = 96;
+        }
+        bool dark = !IsLightMode();
+        s.light = CrystalAccent();
+        s.back = dark ? RGB(18, 18, 20) : RGB(247, 247, 248);
+        s.ink = dark ? RGB(241, 239, 235) : RGB(28, 28, 32);
+        s.quiet = dark ? RGB(146, 143, 138) : RGB(105, 105, 112);
+        s.off = dark ? RGB(98, 95, 91) : RGB(165, 165, 170);
+        s.line = dark ? RGB(45, 43, 40) : RGB(218, 218, 222);
+        s.over = Mix(s.back, s.light, dark ? 11 : 16);
+        s.brush = CreateSolidBrush(s.back);
+        NONCLIENTMETRICSW metrics{sizeof(metrics)};
+        SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics),
+                              &metrics, 0);
+        s.text = Font(metrics.lfMenuFont.lfFaceName, s.Px(14));
+        s.small = Font(metrics.lfMenuFont.lfFaceName, s.Px(12));
+        s.signs = Font(L"Segoe Fluent Icons", s.Px(16));
+        s.arrow = Font(L"Segoe Fluent Icons", s.Px(10));
+
+        g_open++;
+        g_openOwner = owner;
+        g_session = &s;
+        s.hook = SetWindowsHookExW(WH_CALLWNDPROC, Watch, nullptr,
+                                   GetCurrentThreadId());
+        Join(owner, Owner);
+        result = show(flags);
+        DWORD error = GetLastError();
+        if (s.hook) {
+            UnhookWindowsHookEx(s.hook);
+        }
+        for (auto& popup : s.popups) {
+            PutBack(popup);
+        }
+        g_session = nullptr;
+        for (HGDIOBJ object : {(HGDIOBJ)s.brush, (HGDIOBJ)s.text,
+                               (HGDIOBJ)s.small, (HGDIOBJ)s.signs,
+                               (HGDIOBJ)s.arrow}) {
+            DeleteObject(object);
+        }
+        g_open--;
+        SetLastError(error);
+    }
+
+    if (result && (flags & TPM_RETURNCMD) && OpenSettings(menu, result)) {
+        return 0;
+    }
+    return result;
+}
+
+using TrackPopupMenuEx_t = decltype(&TrackPopupMenuEx);
+TrackPopupMenuEx_t TrackPopupMenuEx_Original;
+BOOL WINAPI TrackPopupMenuEx_Hook(HMENU hMenu, UINT uFlags, int x, int y,
+                                  HWND hwnd, LPTPMPARAMS lptpm) {
+    return Run(hMenu, uFlags, hwnd, [&](UINT flags) {
+        return TrackPopupMenuEx_Original(hMenu, flags, x, y, hwnd, lptpm);
+    });
+}
+
+using TrackPopupMenu_t = decltype(&TrackPopupMenu);
+TrackPopupMenu_t TrackPopupMenu_Original;
+BOOL WINAPI TrackPopupMenu_Hook(HMENU hMenu, UINT uFlags, int x, int y,
+                                int nReserved, HWND hWnd, const RECT* prcRect) {
+    return Run(hMenu, uFlags, hWnd, [&](UINT flags) {
+        return TrackPopupMenu_Original(hMenu, flags, x, y, nReserved, hWnd,
+                                       prcRect);
+    });
+}
+
+void Install() {
+    WindhawkUtils::SetFunctionHook(TrackPopupMenuEx, TrackPopupMenuEx_Hook,
+                                   &TrackPopupMenuEx_Original);
+    WindhawkUtils::SetFunctionHook(TrackPopupMenu, TrackPopupMenu_Hook,
+                                   &TrackPopupMenu_Original);
+}
+
+// An open menu still runs through this file.
+void Finish() {
+    for (int i = 0; i < 40 && g_open; i++) {
+        PostMessageW(g_openOwner, WM_CANCELMODE, 0, 0);
+        Sleep(50);
+    }
+    std::vector<HWND> joined;
+    {
+        std::lock_guard lock(g_joinedLock);
+        joined.swap(g_joined);
+    }
+    for (HWND window : joined) {
+        if (IsWindow(window)) {
+            WindhawkUtils::RemoveWindowSubclassFromAnyThread(window, Owner);
+            WindhawkUtils::RemoveWindowSubclassFromAnyThread(window,
+                                                             MenuWindow);
+        }
+    }
+}
+
+}  // namespace crystal_menu
 BOOL Wh_ModInit() {
     Wh_Log(L">");
+
+    crystal_menu::Install();
 
     LoadSettings();
     LoadThemeSettings();
@@ -11614,6 +12680,8 @@ void Wh_ModAfterInit() {
 
 void Wh_ModUninit() {
     Wh_Log(L">");
+
+    crystal_menu::Finish();
 
     StopImageDownloads();
 

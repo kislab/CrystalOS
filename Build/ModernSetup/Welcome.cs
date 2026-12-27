@@ -183,7 +183,7 @@ namespace DarkCrystal {
             if(apps.Count>0){ // the same rows as in Install-All.ps1, already before its first report
                 int at=0;foreach(string name in "Farben|Mauszeiger".Split('|'))apps.Insert(at++,new AppRow{Name=name,State="Waiting",Setting=true});apps.Add(new AppRow{Name="Taskleiste und Explorer",State="Waiting",Setting=true});
             }
-            if(apps.Count==0&&preview)foreach(string name in "Farben|Mauszeiger|Discord|VLC|Free Download Manager|Steam|Epic Games Launcher|Ubisoft Connect|Windhawk|StartAllBack|NVIDIA App|EA App|Battle.net|Taskleiste und Explorer".Split('|'))apps.Add(new AppRow{Name=name,State="Waiting",Setting=apps.Count<2||apps.Count==14});
+            if(apps.Count==0&&preview)foreach(string name in "Farben|Mauszeiger|Discord|VLC|Free Download Manager|Steam|Epic Games Launcher|Ubisoft Connect|Windhawk|StartAllBack|NVIDIA App|EA App|Battle.net|Google Chrome|Taskleiste und Explorer".Split('|'))apps.Add(new AppRow{Name=name,State="Waiting",Setting=apps.Count<2||apps.Count==14});
             if(apps.Count>0)total=apps.Count;
         }
         void ShowSample(){

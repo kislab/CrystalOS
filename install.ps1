@@ -50,8 +50,13 @@ namespace DarkCrystal {
         public static Color Blend(Color a,Color b,float t){t=Math.Max(0,Math.Min(1,t));return Color.FromArgb((int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));}
         // The user can replace "Segoe UI" for the whole PC; then the drawing takes the chosen font, too.
         static string plain=null;
-        static string Face(string name){
-            if(name!="Segoe UI")return name;if(plain!=null)return plain;
+        // The newer cut of the font is sharper in small sizes. It steps back when it is missing or the user has chosen a font.
+        static readonly System.Collections.Generic.Dictionary<string,string> cuts=new System.Collections.Generic.Dictionary<string,string>();
+        static string Cut(string name){
+            lock(cuts){string s;if(cuts.TryGetValue(name,out s))return s;bool bold=name.Contains("Semib");s=bold?"Segoe UI Semibold":"Segoe UI";if(Face("Segoe UI")=="Segoe UI")try{using(new FontFamily(name))s=name;}catch(ArgumentException){}else s=Face("Segoe UI");return cuts[name]=s;}
+        }
+        public static string Face(string name){
+            if(name.StartsWith("Segoe UI Variable",StringComparison.Ordinal))return Cut(name);if(name!="Segoe UI")return name;if(plain!=null)return plain;
             try{using(new FontFamily(name))return plain=name;}catch(ArgumentException){}
             using(var pc=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64))using(var k=pc.OpenSubKey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes")){string s=k==null?"":Convert.ToString(k.GetValue(name));return plain=s.Length>0?s:"Segoe UI Semilight";}
         }
