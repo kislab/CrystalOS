@@ -17,19 +17,25 @@ class Probe {
 '@ | Set-Content "$folder\Probe.cs" -Encoding UTF8
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe ("/out:$folder\Probe.exe") "$folder\Probe.cs"
 if($LASTEXITCODE){throw 'Probe build failed'}
-# Run the real wait section of Install-All.ps1. The bootstrapper exits at once; its
+# Run the real installer loop of Install-All.ps1. The bootstrapper exits at once; its
 # child "registers" the app 4.5 seconds later. The runner must wait for that.
+$base=$folder;New-Item -ItemType Directory -Path "$folder\Apps","$folder\Logs","$folder\State" -Force | Out-Null
+Move-Item "$folder\Probe.exe" "$folder\Apps\Probe.exe"
 $source=(Get-Content "$PSScriptRoot\Install-All.ps1" -Raw -Encoding UTF8).Replace("`r`n","`n")
-$from=$source.IndexOf('# Start and wait')
-$to=$source.IndexOf('# Some silent installers start')
-if($from -lt 0 -or $to -le $from){throw 'Wait section not found in Install-All.ps1'}
-function Test-App($Pattern) { Test-Path -LiteralPath "$folder\child-finished.txt" }
+$from=$source.IndexOf('# Several installers run side by side')
+$to=$source.IndexOf('if($halt){Write-Active')
+if($from -lt 0 -or $to -le $from){throw 'Installer loop not found in Install-All.ps1'}
+function Test-App($Pattern) { Test-Path -LiteralPath "$folder\Apps\child-finished.txt" }
+function Get-AppNames { if(Test-App){'Probe'} }
 function Write-SetupStatus { }
 function Test-Skip { $false }
-$app=[pscustomobject]@{Name='Probe';Detect='Probe';Completion=$null;CloseProcesses=$null}
-$apps=@($app);$process=$null;$results=@();$exe="$folder\Probe.exe";$arguments='--parent';$code=$null
+$ordered=@([pscustomobject]@{Name='Probe';Detect='Probe';File='Probe.exe';Arguments='--parent';Completion=$null;CloseProcesses=$null})
+$hashes=@([pscustomobject]@{File='Probe.exe';Hash=(Get-FileHash "$folder\Apps\Probe.exe").Hash;Signer=$null})
+$rows=@{Probe=[pscustomobject]@{Name='Probe';State='Waiting'}};$results=[Collections.Generic.List[object]]::new()
+$first=2;$total=4;$bootStamp='test';$activePath="$folder\State\ActiveInstaller.json"
 $watch=[Diagnostics.Stopwatch]::StartNew()
 . ([scriptblock]::Create($source.Substring($from,$to-$from)))
-if($code -ne 0){throw "Exit code of the bootstrapper was lost: '$code'"}
-if(!(Test-Path "$folder\child-finished.txt") -or $watch.ElapsedMilliseconds -lt 4500){throw 'Runner returned before the child registered the app'}
+if($halt -or $results.Count -ne 1 -or $results[0].Status -ne 'Installed' -or $results[0].ExitCode -ne 0){throw "Wrong result: $halt $($results | Out-String)"}
+if(!(Test-App) -or $watch.ElapsedMilliseconds -lt 4000){throw 'Runner returned before the child registered the app'}
+if(Test-Path $activePath){throw 'The marker of a running installer was left behind'}
 'PASS: the installer loop outlasts a short-lived bootstrapper until its child registers the app; no real installer executed.'

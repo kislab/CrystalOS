@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -154,7 +154,7 @@ namespace DarkCrystal {
         static readonly string[] names={"Gold","Kupfer","Silber","Eisblau","Smaragd","Rubin"};
         static readonly Color[] colours={Color.FromArgb(0xC9,0x9A,0x58),Color.FromArgb(0xC0,0x74,0x4E),Color.FromArgb(0x9C,0xA3,0xAD),Color.FromArgb(0x5E,0x9C,0xC4),Color.FromArgb(0x4E,0xA0,0x7C),Color.FromArgb(0xB8,0x4F,0x5B)};
         readonly bool preview;readonly string capture;readonly List<string> schemes;string updateShown="";int first=0,hover=-1,frame=0;string scheme;int accent;bool animated,sound,own,saver,klang,symbols;int explorer=0;int page=0;List<Lean> lean=new List<Lean>();readonly HashSet<string> active=new HashSet<string>();bool busy=false;string leanError=null;List<StartItem> starts=new List<StartItem>();int firstStart=0;
-        float zoom;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=10,Starts=18; // pointers and programs that fit on a page
+        float zoom;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=8,Starts=18;readonly Dictionary<string,Bitmap> packs=new Dictionary<string,Bitmap>(); // pointers and programs that fit on a page
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);}
         static readonly string[] pages={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlank"},heads={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlankes Windows"};
@@ -185,6 +185,9 @@ namespace DarkCrystal {
             timer.Interval=50;timer.Tick+=delegate{frame++;if(this.capture!=null&&frame==12){using(var b=new Bitmap(ClientSize.Width,ClientSize.Height)){DrawToBitmap(b,new Rectangle(Point.Empty,b.Size));b.Save(this.capture,ImageFormat.Png);}Close();return;}if(frame%10==0&&(Updates.Now!=Updates.State.Current||updateShown!=Updates.Text))Invalidate();Invalidate(Rectangle.Round(new RectangleF(30*zoom,14*zoom,120*zoom,110*zoom)));};timer.Start();if(!preview)Updates.Look1();
         }
         new void Load(){scheme=Desk.Scheme;accent=Desk.Accent;own=Desk.OwnPicture;animated=Desk.Get("Animated",1)==1;sound=Desk.Get("Sound",1)==1;saver=preview||Saver.On;klang=preview||Sounds.On(Registry.CurrentUser);explorer=preview?1:ExplorerStyle.State();symbols=preview||Symbols.On();ReadLean();if(page==4)starts=preview?SampleStarts():StartItem.Read();firstStart=Math.Max(0,Math.Min(firstStart,starts.Count-Starts));if(preview){scheme="DarkCrystal";accent=colours[0].ToArgb()&0xFFFFFF;own=true;}first=Fit(schemes.IndexOf(scheme)-4);Invalidate();}
+        // Pictures of the pointers in a pack. They are drawn on the colour of the row, because old pointers have no soft edges of their own.
+        Bitmap Pack(string name,Color ground){string key=ground.ToArgb()+name;Bitmap b;if(!packs.TryGetValue(key,out b))packs[key]=b=Pointers.Row(Pointers.Sample(name),(int)(24*zoom),(int)(8*zoom),ground);return b;}
+        protected override void Dispose(bool disposing){if(disposing){timer.Dispose();foreach(var b in packs.Values)b.Dispose();packs.Clear();}base.Dispose(disposing);}
         int Fit(int from){return Math.Max(0,Math.Min((from+1)/2*2,(schemes.Count-Rows+1)/2*2));}
         void ReadLean(){active.Clear();foreach(var i in lean)if(preview?i.Default:i.On)active.Add(i.Id);}
         static List<StartItem> SampleStarts(){
@@ -213,7 +216,7 @@ namespace DarkCrystal {
             if(id>=90&&id<93)return new RectangleF(X0+416,96+(id-90)*60+7,200,38);if(id>=93&&id<99)return new RectangleF(X0+(id-93)%3*208,314+(id-93)/3*46,200,38);
             if(id>=1000)return Cell(id-1000-firstStart,96,40,47);
             if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,92,54,63);
-            return Cell(id-100-first,294,28,28);
+            return Cell(id-100-first,292,36,36);
         }
         IEnumerable<int> Ids(){
             for(int id=40;id<46;id++)yield return id;if(Updates.Now==Updates.State.Ready||Updates.Now==Updates.State.Failed)yield return 46;
@@ -324,8 +327,8 @@ namespace DarkCrystal {
             Label(g,"Hintergrund",176);Choice(g,10,"Leuchtender Ring",own&&animated);Choice(g,11,"Stiller Ring",own&&!animated);Choice(g,12,"Eigenes Bild …",!own);
             Label(g,"Mauszeiger",264);Box(g,new RectangleF(X0,288,616,152),10,Card,Color.Transparent);
             for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++){
-                var r=Place(100+i);bool on=schemes[i]==scheme;if(on||hover==100+i)Box(g,new RectangleF(r.X+6,r.Y+1,r.Width-12,r.Height-2),7,on?Lit:Over,Color.Transparent);Look.Dot(g,r.X+22,r.Y+14,on?4:2.6f,on?Look.Light:Dim);
-                Look.Text(g,Pointers.Show(schemes[i]),on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Ink:hover==100+i?Look.Light:Look.Soft,new RectangleF(r.X+38,r.Y-1,r.Width-50,r.Height),StringAlignment.Near,false);
+                var r=Place(100+i);bool on=schemes[i]==scheme;if(on||hover==100+i)Box(g,new RectangleF(r.X+6,r.Y+1,r.Width-12,r.Height-2),7,on?Lit:Over,Color.Transparent);Look.Dot(g,r.X+22,r.Y+18,on?4:2.6f,on?Look.Light:Dim);var pack=Pack(schemes[i],on?Lit:hover==100+i?Over:Card);var keep=g.Save();g.ResetTransform();g.DrawImageUnscaled(pack,(int)((r.Right-142)*zoom),(int)((r.Y+6)*zoom));g.Restore(keep);
+                Look.Text(g,Pointers.Show(schemes[i]),on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Ink:hover==100+i?Look.Light:Look.Soft,new RectangleF(r.X+36,r.Y-1,r.Width-182,r.Height),StringAlignment.Near,false);
             }
             if(schemes.Count>Rows){float part=Math.Max(18,136f*Rows/schemes.Count),y=296+(136-part)*first/Math.Max(1,Fit(9999));Box(g,new RectangleF(X0+606,y,4,part),2,Color.FromArgb(80,80,87),Color.Transparent);}
             Row(g,15,"Explorer im Crystal-OS-Stil",explorer==1);Row(g,16,"Symbole im Crystal-OS-Stil",symbols);var b=Place(13);Box(g,b,10,hover==13?Over:Card,Color.Transparent);Look.Text(g,"Alles zurück auf Schwarz-Gold","Segoe UI",15,hover==13?Look.Light:Look.Soft,new RectangleF(b.X+16,b.Y-1,b.Width-20,b.Height),StringAlignment.Near,false);

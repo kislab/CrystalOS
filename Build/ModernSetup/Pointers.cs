@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -24,6 +24,11 @@ namespace DarkCrystal {
             if(all==null)throw new IOException("Mauszeiger-Paket ist nicht eingerichtet: "+name);string[] files=all.Split(',');
             using(var k=Registry.CurrentUser.CreateSubKey("Control Panel\\Cursors")){for(int i=0;i<roles.Length;i++)k.SetValue(roles[i],i<files.Length?files[i]:"",RegistryValueKind.ExpandString);k.SetValue("",name);k.SetValue("Scheme Source",1,RegistryValueKind.DWord);}
             if(!SystemParametersInfo(0x57,0,null,0))SystemParametersInfo(0x57,0,null,3);
+        }
+        // The files of a pack that is set up for this account: arrow, hand, waiting and text.
+        public static string[] Sample(string name){
+            string all;using(var k=Registry.CurrentUser.OpenSubKey("Control Panel\\Cursors\\Schemes"))all=k==null?null:k.GetValue(name) as string;
+            var files=(all??"").Split(',');var some=new string[4];int[] at={0,14,3,5};for(int i=0;i<4;i++)if(at[i]<files.Length&&files[at[i]].Trim().Length>0)some[i]=Environment.ExpandEnvironmentVariables(files[at[i]].Trim().Trim('"'));return some;
         }
         // Several pointers side by side on the given ground; a missing one leaves its place empty.
         public static Bitmap Row(string[] files,int size,int gap,Color ground){
