@@ -8,10 +8,13 @@ Windows 11 Home (Deutsch, x64) mit eigenem schwarz-goldenen Setup, automatischer
 
 Du brauchst nur einen USB-Stick ab 16 GB, rund 25 GB freien Platz und Internet. Den Rest holt der Ersteller selbst: Windows 11 direkt bei Microsoft (etwa 6 GB) und die Programme bei ihren Herstellern.
 
-**Windows:** **Windows + R** drücken, diese Zeile einfügen und mit **Enter** starten. Danach die Frage nach Administratorrechten bestätigen.
+**Windows:**
+
+1. **Windows + R** drücken, `powershell` eingeben und **Enter** drücken.
+2. Diese Zeile in das neue Fenster einfügen, **Enter** drücken und die Frage nach Administratorrechten bestätigen:
 
 ```powershell
-powershell "irm https://raw.githubusercontent.com/kislab/CrystalOS/main/install.ps1 | iex"
+irm https://raw.githubusercontent.com/kislab/CrystalOS/main/install.ps1 | iex
 ```
 
 **Mac mit Apple-Chip** (Terminal, installiert [Homebrew](https://brew.sh/de/) und wimlib von selbst, falls sie fehlen, und fragt dafür nach dem Mac-Passwort):

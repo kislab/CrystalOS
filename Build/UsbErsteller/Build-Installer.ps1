@@ -1,4 +1,4 @@
-﻿# Packs the USB creator into one file that runs with Windows + R: powershell "irm <address of install.ps1> | iex"
+﻿# Packs the USB creator into one file that runs in PowerShell with: irm <address of install.ps1> | iex (not in one line from Windows + R: Defender blocks that)
 param(
     [Parameter(Mandatory)][string]$Repository,   # owner/name on GitHub
     [string]$Out="$PSScriptRoot\install.ps1",    # install.sh for the Mac is written next to it
@@ -21,7 +21,7 @@ $code=(($using | Sort-Object -Unique)+$body) -join "`n"
 $code=[regex]::Replace($code,'[^\x00-\x7F]',{param($m)'\u{0:X4}' -f [int]$m.Value[0]})
 if($code -match "(?m)^'@"){throw 'Here-string would end early'}
 $head=@'
-# Crystal OS - USB creator. Start with Windows + R:  powershell "irm __SELF__ | iex"
+# Crystal OS - USB creator. Start in PowerShell:  irm __SELF__ | iex
 # Builds Crystal OS from the original Windows file of Microsoft, asks for a USB stick, erases it and makes it bootable.
 $crystalUsb={
     param([string]$File)
