@@ -94,6 +94,8 @@ try {
     $cursorOK=Invoke-SetupStep 'Mauszeiger werden eingestellt' { & "$PSScriptRoot\Install-Cursors.ps1"; Set-Content "$base\State\CursorsApplied.txt" 'yes' } 1 $total
     $SetupApps[1].State=if($cursorOK){'Installed'}else{'Failed'}
     if(!$coloursOK -or !$cursorOK){$customOK=$false}
+    # Before Chrome is installed, so it finds the design at its first start.
+    try{& "$PSScriptRoot\Set-ChromeLook.ps1"}catch{Write-Host "Chrome-Design: $($_.Exception.Message)"}
     try{& "$PSScriptRoot\Block-Browser.ps1"}catch{Write-Host "Edge bleibt offen: $($_.Exception.Message)"}
     # Several installers run side by side: as many as the processor carries, at most five, the slow ones first ("Order").
     # Windows Installer packages ("Msi") exclude each other, so only one of them runs at a time.

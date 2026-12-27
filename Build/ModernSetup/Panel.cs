@@ -164,7 +164,7 @@ namespace DarkCrystal {
         // Name in the registry, title, explanation while the mouse is on it. "*" marks the ones that are kept elsewhere.
         static readonly string[] functions={
             "StartMenu|Crystal-OS-Startmenü|Mit Kacheln und Suche. Aus: Es öffnet sich wieder das bisherige Startmenü","CopyBar|Kopier-Leiste|Schmale goldene Leiste beim Kopieren und Verschieben. Aus: Fenster von Windows",
-            "Settings|Eigene Einstellungen|Jeder Weg zu den Einstellungen öffnet zuerst das goldene Fenster. Aus: das von Windows","Menu|Rechtsklick-Menü|Auf dem Desktop und in Ordnern, gehört zum Explorer-Stil. Aus: das Menü von Windows","Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
+            "Settings|Eigene Einstellungen|Jeder Weg zu den Einstellungen öffnet zuerst das goldene Fenster. Aus: das von Windows","Quick|Schnelleinstellungen|Windows + A oder Klick auf Ton, Netzwerk und Akku neben der Uhr. Aus: das Fenster von Windows","Tasks|Task-Manager|Strg + Umschalt + Esc zeigt die Programme nach Verbrauch. Aus: der von Windows","Menu|Rechtsklick-Menü|Auf dem Desktop und in Ordnern, gehört zum Explorer-Stil. Aus: das Menü von Windows","Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
             "VolumeRing|Lautstärke-Ring|Ersetzt die Leiste von Windows bei den Lautstärke-Tasten","Mixer|Lautstärke je Programm|Strg + Lautstärke-Taste regelt nur das Programm im Vordergrund",
             "ShotNames|Screenshots mit Datum|Windows + Druck speichert in deinen Ordner „Screenshots“","*Saver|Bildschirmschoner|Nach 10 Minuten: der Ring mit Uhrzeit",
             "CamSign|Kamera- und Mikrofon-Hinweis|Oben am Bildschirm steht, wer gerade zugreift","NetWatch|Internet-Hinweis|Meldet, wenn das Internet ausfällt und wieder geht",
@@ -172,7 +172,7 @@ namespace DarkCrystal {
             "*Sound|Startton|Der Klang beim Anmelden","*Klang|Eigene Systemklänge|Meldungen und Fehler klingen nach Crystal OS"};
         static readonly string[] tools={
             "Lautstärke-Mischer|Ein Ring für jedes Programm mit Ton","Internet-Tempo messen|Herunterladen, Hochladen und Antwortzeit",
-            "Festplatten prüfen|Zeigt, was sie über ihren Zustand melden","Treiber prüfen|Zeigt Geräte, die nicht richtig laufen",
+            "Festplatten prüfen|Zeigt, was sie über ihren Zustand melden","Treiber prüfen|Zeigt Geräte, die nicht richtig laufen","Task-Manager|Programme nach Verbrauch sortiert, mit einem Klick beendet",
             "PC auffrischen|Leert Zwischenspeicher und Papierkorb, fragt vorher","Doppelte Dateien finden|Gleicher Inhalt, Kopien kommen in den Papierkorb",
             "Einstellungen|Bildschirm, Ton, Netzwerk und mehr im Crystal-OS-Stil","Programme deinstallieren|Sucht danach nach Überbleibseln","Dateien sicher löschen|Überschreibt den Inhalt, dann ist er endgültig weg",
             "Schriftart für Windows|Eine andere Schrift in Fenstern und Menüs","Screenshots öffnen|Zeigt den Ordner mit deinen Bildern"};
@@ -218,7 +218,7 @@ namespace DarkCrystal {
             if(id>=80&&id<83)return new RectangleF(X0,96+(id-80)*60,400,52);if(id==83)return new RectangleF(X0,416,300,40);
             if(id>=90&&id<93)return new RectangleF(X0+416,96+(id-90)*60+7,200,38);if(id>=93&&id<99)return new RectangleF(X0+(id-93)%3*208,314+(id-93)/3*46,200,38);
             if(id>=1000)return Cell(id-1000-firstStart,96,40,47);
-            if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,90,49,55);
+            if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,88,43,49);
             return Cell(id-100-first,292,36,36);
         }
         IEnumerable<int> Ids(){
@@ -232,7 +232,7 @@ namespace DarkCrystal {
         }
         int At(Point p){foreach(int id in Ids())if(Place(id).Contains(p.X/zoom-(id>=40&&id<47?0:shift),p.Y/zoom))return id;return -1;}
         bool On(int id){
-            if(preview&&id>=200&&id<300)return id!=208;
+            if(preview&&id>=200&&id<300)return id!=210;
             if(id>=200&&id<300){string key=functions[id-200].Split('|')[0];return key=="*Saver"?saver:key=="*Sound"?sound:key=="*Klang"?klang:Desk.Get(key,1)==1;}
             return false;
         }
@@ -281,9 +281,9 @@ namespace DarkCrystal {
         }
         void Open(int tool){
             switch(tool){
-                case 0:new MixerWindow(false).Show();break;case 1:new SpeedWindow(-1).Show();break;case 2:Health.Check(true);break;case 3:Drivers.CheckAndTell(true);break;case 4:Freshen.Ask(this);break;
-                case 5:new TwinWindow().Show();break;case 6:Settings.Show(-1);break;case 7:new UninstallWindow(-1).Show();break;case 8:new ShredWindow(null).Show();break;case 9:new FontWindow(null).Show();break;
-                case 10:string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}break;
+                case 0:new MixerWindow(false).Show();break;case 1:new SpeedWindow(-1).Show();break;case 2:Health.Check(true);break;case 3:Drivers.CheckAndTell(true);break;case 4:TasksKey.Open();break;case 5:Freshen.Ask(this);break;
+                case 6:new TwinWindow().Show();break;case 7:Settings.Show(-1);break;case 8:new UninstallWindow(-1).Show();break;case 9:new ShredWindow(null).Show();break;case 10:new FontWindow(null).Show();break;
+                case 11:string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}break;
             }
         }
         static void StartGlow(){Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe"),"--background --silent"){UseShellExecute=false});}
@@ -352,6 +352,7 @@ namespace DarkCrystal {
             if(args.Length>1&&args[0]=="--capture"){Application.Run(new Panel(Path.GetFullPath(args[1]),args.Length>2?int.Parse(args[2]):0));return 0;}
             if(args.Length>2&&args[0]=="--probe")return Probe.Run(args[1],Path.GetFullPath(args[2]));
             if(args.Length>0&&args[0]=="--settings")return Settings.Run(args);
+            if(args.Length>0&&args[0]=="--tasks")return TaskWindow.Run();
             if(args.Length>0&&args[0]=="--update")return Updates.Elevated();
             if(args.Length>0&&args[0]=="--autostart")return StartItem.Elevated(args);
             if(args.Length>0&&args[0]=="--shred"){var files=new string[args.Length-1];Array.Copy(args,1,files,0,files.Length);Application.Run(new ShredWindow(files));return 0;}

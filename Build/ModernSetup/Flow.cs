@@ -27,6 +27,9 @@ namespace DarkCrystal {
             foreach(var one in list){int at=one.Key.IndexOf("luid",StringComparison.OrdinalIgnoreCase);if(at<0||double.IsNaN(one.Value))continue;string engine=one.Key.Substring(at);double sum;sums.TryGetValue(engine,out sum);sums[engine]=sum+=one.Value;best=Math.Max(best,sum);}
             return best<0?-1:(int)Math.Round(Math.Min(100,best));
         }
+        // Every engine with the program that uses it, for the Task Manager.
+        public static volatile List<KeyValuePair<string,double>> Engines;
+        public static int Process(string engine){int id,end;if(!engine.StartsWith("pid_",StringComparison.OrdinalIgnoreCase)||(end=engine.IndexOf('_',4))<0||!int.TryParse(engine.Substring(4,end-4),out id))return 0;return id;}
         static int ReadGpu(){
             if(graphics<0)return -1;
             if(graphics==0){graphics=PdhOpenQuery(null,IntPtr.Zero,out query)==0&&PdhAddEnglishCounter(query,"\\GPU Engine(*)\\Utilization Percentage",IntPtr.Zero,out counter)==0?1:-1;if(graphics==1)PdhCollectQueryData(query);return -1;}
@@ -37,7 +40,7 @@ namespace DarkCrystal {
                 if(PdhGetFormattedCounterArray(counter,0x8200,ref size,out count,memory)!=0)return -1;
                 var list=new List<KeyValuePair<string,double>>();int step=Marshal.SizeOf(typeof(Item));
                 for(int i=0;i<count;i++){var item=(Item)Marshal.PtrToStructure(new IntPtr(memory.ToInt64()+i*step),typeof(Item));if(item.Status<=1)list.Add(new KeyValuePair<string,double>(Marshal.PtrToStringUni(item.Name),item.Value));}
-                return Busiest(list);
+                Engines=list;return Busiest(list);
             }finally{Marshal.FreeHGlobal(memory);}
         }
         // Only the card that leads to the internet. Virtual cards would count the same data twice.

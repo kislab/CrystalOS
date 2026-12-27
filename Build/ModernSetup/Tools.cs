@@ -158,7 +158,7 @@ namespace DarkCrystal {
             IntPtr p=OpenProcess(0x1000,false,id);if(p==IntPtr.Zero)return "";try{var name=new StringBuilder(1024);uint size=1024;return QueryFullProcessImageName(p,0,name,ref size)?name.ToString():"";}finally{CloseHandle(p);}
         }
         static readonly Dictionary<string,string> names=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        static string NameOf(string file){string n;if(names.TryGetValue(file,out n))return n;n=Path.GetFileNameWithoutExtension(file);try{string d=FileVersionInfo.GetVersionInfo(file).FileDescription;if(!string.IsNullOrWhiteSpace(d)&&d.Length<40)n=d.Trim();}catch(IOException){}catch(ArgumentException){}return names[file]=n;}
+        public static string NameOf(string file){string n;if(names.TryGetValue(file,out n))return n;n=Path.GetFileNameWithoutExtension(file);try{string d=FileVersionInfo.GetVersionInfo(file).FileDescription;if(!string.IsNullOrWhiteSpace(d)&&d.Length<40)n=d.Trim();}catch(IOException){}catch(ArgumentException){}return names[file]=n;}
         public static List<App> Read(){
             var list=new List<App>();
             try{

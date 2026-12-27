@@ -14,6 +14,8 @@ foreach($user in Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinu
 }
 # Icons for drives and folders arrive once; after that the switch in the window "Crystal OS" decides.
 if((Test-Path "$base\Extras\Symbole\PC.ico") -and (Get-ItemProperty 'HKLM:\SOFTWARE\CrystalOS' -ErrorAction SilentlyContinue).Symbols -ne 1){Start-Process "$base\CrystalPanel.exe" -ArgumentList '--icons on' -Wait}
+# The design for Google Chrome. Chrome asks before it uses it.
+if(Test-Path "$PSScriptRoot\Set-ChromeLook.ps1"){try{& "$PSScriptRoot\Set-ChromeLook.ps1"}catch{}}
 # The screen saver is the same program under another name.
 if(Test-Path "$base\CrystalPanel.exe"){try{if(Test-Path "$base\CrystalOS.scr"){(Get-Item "$base\CrystalOS.scr").IsReadOnly=$false};Copy-Item "$base\CrystalPanel.exe" "$base\CrystalOS.scr" -Force -ErrorAction Stop}catch{}}
 exit 0

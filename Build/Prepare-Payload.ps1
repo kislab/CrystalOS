@@ -95,10 +95,10 @@ foreach ($name in $manual.Keys) {
 }
 if ($issues.Count) { $issues | Set-Content "$PSScriptRoot\Cursor-Issues.txt"; throw "$($issues.Count) unresolved cursor references" }
 $schemes | ConvertTo-Json -Depth 5 | Set-Content "$payload\Schemes.json" -Encoding UTF8
-Copy-Item "$PSScriptRoot\Installer-Common.ps1","$PSScriptRoot\Install-All.ps1","$PSScriptRoot\Install-Cursors.ps1","$PSScriptRoot\Configure-System.ps1","$PSScriptRoot\Configure-Defaults.ps1","$PSScriptRoot\Configure-Preferences.ps1","$PSScriptRoot\Cleanup-Installers.ps1","$PSScriptRoot\Set-Wallpaper.ps1","$PSScriptRoot\Remove-Bloat.ps1","$PSScriptRoot\Install-WindhawkMods.ps1","$PSScriptRoot\Set-Look.ps1","$PSScriptRoot\Set-SystemLook.ps1","$PSScriptRoot\Set-Extras.ps1","$PSScriptRoot\Block-Browser.ps1","$PSScriptRoot\Get-PasswordState.ps1","$PSScriptRoot\Set-Lean.ps1","$PSScriptRoot\Set-ActiveHours.ps1","$PSScriptRoot\Lean.json","$PSScriptRoot\Nach-Update.ps1" "$payload\Scripts" -Force
+Copy-Item "$PSScriptRoot\Installer-Common.ps1","$PSScriptRoot\Install-All.ps1","$PSScriptRoot\Install-Cursors.ps1","$PSScriptRoot\Configure-System.ps1","$PSScriptRoot\Configure-Defaults.ps1","$PSScriptRoot\Configure-Preferences.ps1","$PSScriptRoot\Cleanup-Installers.ps1","$PSScriptRoot\Set-Wallpaper.ps1","$PSScriptRoot\Remove-Bloat.ps1","$PSScriptRoot\Install-WindhawkMods.ps1","$PSScriptRoot\Set-Look.ps1","$PSScriptRoot\Set-SystemLook.ps1","$PSScriptRoot\Set-Extras.ps1","$PSScriptRoot\Block-Browser.ps1","$PSScriptRoot\Get-PasswordState.ps1","$PSScriptRoot\Set-Lean.ps1","$PSScriptRoot\Set-ActiveHours.ps1","$PSScriptRoot\Lean.json","$PSScriptRoot\Nach-Update.ps1","$PSScriptRoot\Set-ChromeLook.ps1" "$payload\Scripts" -Force
 Copy-Item "$PSScriptRoot\Version.json" $payload -Force # version and address for the updates, written by Build-Release.ps1 -Prepare
 New-Item -ItemType Directory -Force -Path "$payload\Windhawk","$payload\Extras" | Out-Null
-Copy-Item "$PSScriptRoot\Extras\Ordner.ico","$PSScriptRoot\Extras\Startknopf.png","$PSScriptRoot\Extras\Startton.wav" "$payload\Extras" -Force
+Copy-Item "$PSScriptRoot\Extras\Ordner.ico","$PSScriptRoot\Extras\Startknopf.png","$PSScriptRoot\Extras\Startton.wav","$PSScriptRoot\Extras\CrystalOS-Chrome.crx" "$payload\Extras" -Force
 New-Item -ItemType Directory -Force -Path "$payload\Extras\Klang","$payload\Extras\Symbole" | Out-Null
 Copy-Item "$PSScriptRoot\Extras\Symbole\*.ico" "$payload\Extras\Symbole" -Force
 Copy-Item "$PSScriptRoot\Extras\Klang\*.wav" "$payload\Extras\Klang" -Force

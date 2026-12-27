@@ -84,7 +84,7 @@ $checks.Add('Windows 11 Home, German locale, hardware-check bypasses and manual 
 $preLogon=$unattend.SelectSingleNode('//u:settings[@pass="specialize"]/u:component[@name="Microsoft-Windows-Deployment"]/u:RunSynchronous/u:RunSynchronousCommand/u:Path',$ns)
 if(!$preLogon -or $preLogon.InnerText -notlike '*Configure-System.ps1*'){throw 'Quick pre-logon system configuration is missing'}
 if(!@($unattend.SelectNodes('//u:settings[@pass="specialize"]//u:RunSynchronousCommand/u:Path',$ns) | Where-Object {$_.InnerText -like '*Configure-Defaults.ps1*'}).Count){throw 'VLC defaults must be prepared before the first logon'}
-foreach($required in @('Installer-Common.ps1','Install-All.ps1','Install-Cursors.ps1','Configure-System.ps1','Configure-Defaults.ps1','Configure-Preferences.ps1','Cleanup-Installers.ps1','Set-Wallpaper.ps1','Remove-Bloat.ps1','Install-WindhawkMods.ps1','Set-Look.ps1','Set-SystemLook.ps1','Set-Extras.ps1','Block-Browser.ps1','Get-PasswordState.ps1','Set-Lean.ps1','Set-ActiveHours.ps1','Nach-Update.ps1','Lean.json')) {
+foreach($required in @('Installer-Common.ps1','Install-All.ps1','Install-Cursors.ps1','Configure-System.ps1','Configure-Defaults.ps1','Configure-Preferences.ps1','Cleanup-Installers.ps1','Set-Wallpaper.ps1','Remove-Bloat.ps1','Install-WindhawkMods.ps1','Set-Look.ps1','Set-SystemLook.ps1','Set-Extras.ps1','Block-Browser.ps1','Set-ChromeLook.ps1','Get-PasswordState.ps1','Set-Lean.ps1','Set-ActiveHours.ps1','Nach-Update.ps1','Lean.json')) {
     if(!(Test-Path -LiteralPath (Join-Path "$payload\Scripts" $required))){throw "Missing customization script: $required"}
 }
 $oobe=$component.SelectSingleNode('u:OOBE',$ns)

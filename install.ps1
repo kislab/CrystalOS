@@ -1,4 +1,4 @@
-# Crystal OS - USB creator. Start in PowerShell:  irm https://raw.githubusercontent.com/kislab/CrystalOS/main/install.ps1 | iex
+# Crystal OS - USB creator. Start with Windows + R:  powershell "irm https://raw.githubusercontent.com/kislab/CrystalOS/main/install.ps1 | iex"
 # Builds Crystal OS from the original Windows file of Microsoft, asks for a USB stick, erases it and makes it bootable.
 $crystalUsb={
     param([string]$File)
