@@ -54,7 +54,7 @@ namespace DarkCrystal {
         bool Key(int key,bool down){
             if(key!=0x56)return false;if(!down){bool mine=swallowed;swallowed=false;return mine;}
             if(!KeyHook.Down(0x5B)&&!KeyHook.Down(0x5C)||KeyHook.Down(0x10)||KeyHook.Down(0x11)||KeyHook.Down(0x12))return false;
-            if(!swallowed){swallowed=true;BeginInvoke(new Action(delegate{KeyHook.keybd_event(0xE8,0,0,IntPtr.Zero);KeyHook.keybd_event(0xE8,0,2,IntPtr.Zero);if(Visible)Hide();else Open();}));}return true; // the unused key keeps the start menu closed
+            if(!swallowed){swallowed=true;StartKeys.Joined=true;BeginInvoke(new Action(delegate{KeyHook.keybd_event(0xE8,0,0,IntPtr.Zero);KeyHook.keybd_event(0xE8,0,2,IntPtr.Zero);if(Visible)Hide();else Open();}));}return true; // the unused key keeps the start menu closed
         }
         protected override void WndProc(ref Message m){if(m.Msg==0x31D){tries=0;wait.Stop();wait.Start();}base.WndProc(ref m);}
         // Password managers mark what must not be remembered.

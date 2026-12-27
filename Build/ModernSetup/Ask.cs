@@ -106,7 +106,7 @@ namespace DarkCrystal {
         [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
         // id | title | further words | question (empty: runs at once)
         static readonly string[] list={"off|Herunterfahren|ausschalten,pc aus,shutdown|PC wirklich ausschalten?","restart|Neu starten|neustart,neustarten,restart|PC wirklich neu starten?","logoff|Abmelden|ausloggen|Wirklich abmelden?","lock|PC sperren|sperren|","sleep|Energie sparen|standby,schlafen,ruhezustand|","screen|Bildschirm ausschalten|monitor aus|","mute|Ton aus oder an|stumm,lautlos|","bin|Papierkorb leeren|müll|Papierkorb endgültig leeren?",
-            "panel|Crystal OS öffnen|einstellungen crystal|","mixer|Lautstärke-Mischer|mixer|","speed|Internet-Tempo messen|speedtest,geschwindigkeit|","remove|Programme deinstallieren|entfernen|","twins|Doppelte Dateien finden|duplikate|","shred|Dateien sicher löschen|schreddern,vernichten|","fonts|Schriftart für Windows|schrift,font|","disks|Festplatten prüfen|smart|"};
+            "panel|Crystal OS öffnen|kontrollcenter,einstellungen crystal|","settings|Einstellungen öffnen|optionen,systemsteuerung|","mixer|Lautstärke-Mischer|mixer|","speed|Internet-Tempo messen|speedtest,geschwindigkeit|","remove|Programme deinstallieren|entfernen|","twins|Doppelte Dateien finden|duplikate|","shred|Dateien sicher löschen|schreddern,vernichten|","fonts|Schriftart für Windows|schrift,font|","disks|Festplatten prüfen|smart|"};
         public static List<Search.Hit> Find(string text){
             var hits=new List<Search.Hit>();text=text.Trim();if(text.Length<2)return hits;
             foreach(string line in list){var p=line.Split('|');int best=Search.Rate(p[1],text);foreach(string w in p[2].Split(','))best=Math.Max(best,w.StartsWith(text,StringComparison.CurrentCultureIgnoreCase)?70:0);if(best>=60)hits.Add(new Search.Hit{Name=p[1],Kind="Befehl",Target="cmd:"+p[0],Score=best});}
@@ -119,7 +119,7 @@ namespace DarkCrystal {
                 case "screen":var t=new System.Windows.Forms.Timer{Interval=700};t.Tick+=delegate{t.Dispose();PostMessage(window,0x112,new IntPtr(0xF170),new IntPtr(2));};t.Start();break; // the released Enter key would wake it at once
                 case "mute":float level;bool mute;if(Volume.Read(out level,out mute))Volume.Write(level,!mute);break;case "bin":Freshen.EmptyBin();break;
                 case "panel":Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe")){UseShellExecute=false});break;
-                case "mixer":Front(new MixerWindow(false));break;case "speed":Front(new SpeedWindow(-1));break;case "remove":Front(new UninstallWindow(-1));break;case "twins":Front(new TwinWindow());break;case "shred":Front(new ShredWindow(null));break;case "fonts":Front(new FontWindow(null));break;case "disks":Health.Check(true);break;
+                case "settings":if(!Settings.Take("ms-settings:"))Settings.Windows("ms-settings:");break;case "mixer":Front(new MixerWindow(false));break;case "speed":Front(new SpeedWindow(-1));break;case "remove":Front(new UninstallWindow(-1));break;case "twins":Front(new TwinWindow());break;case "shred":Front(new ShredWindow(null));break;case "fonts":Front(new FontWindow(null));break;case "disks":Health.Check(true);break;
             }
         }
         static void Front(Form f){f.Show();f.Activate();}

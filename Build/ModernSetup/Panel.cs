@@ -20,6 +20,7 @@ namespace DarkCrystal {
     //   --font         font of Windows, started with administrator rights by the window "Schriftart"
     //   --shred        window to destroy the files that follow, used by "Send to" of the Explorer
     //   --screenshots  own folder for screenshots, called once by Set-Extras.ps1
+    //   --settings     own window for the settings of Windows (Settings.cs), a number opens that page; --page does the same here
     //   --autostart    switches one entry for all users, started with administrator rights by the page "Autostart"
     //   --update       loads and replaces the own programs, started with administrator rights by the sign at the top right
     //   /s /p /c       screen saver, when this program is called CrystalOS.scr
@@ -154,7 +155,7 @@ namespace DarkCrystal {
         static readonly string[] names={"Gold","Kupfer","Silber","Eisblau","Smaragd","Rubin"};
         static readonly Color[] colours={Color.FromArgb(0xC9,0x9A,0x58),Color.FromArgb(0xC0,0x74,0x4E),Color.FromArgb(0x9C,0xA3,0xAD),Color.FromArgb(0x5E,0x9C,0xC4),Color.FromArgb(0x4E,0xA0,0x7C),Color.FromArgb(0xB8,0x4F,0x5B)};
         readonly bool preview;readonly string capture;readonly List<string> schemes;string updateShown="";int first=0,hover=-1,frame=0;string scheme;int accent;bool animated,sound,own,saver,klang,symbols;int explorer=0;int page=0;List<Lean> lean=new List<Lean>();readonly HashSet<string> active=new HashSet<string>();bool busy=false;string leanError=null;List<StartItem> starts=new List<StartItem>();int firstStart=0;
-        float zoom;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=8,Starts=18;readonly Dictionary<string,Bitmap> packs=new Dictionary<string,Bitmap>(); // pointers and programs that fit on a page
+        float zoom,normal=0,shift=0;readonly Stopwatch clock=Stopwatch.StartNew();readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();const int Rows=8,Starts=18;readonly Dictionary<string,Bitmap> packs=new Dictionary<string,Bitmap>(); // pointers and programs that fit on a page
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);}
         static readonly string[] pages={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlank"},heads={"Aussehen","Funktionen","Werkzeuge","Widgets","Autostart","Schlankes Windows"};
@@ -163,7 +164,7 @@ namespace DarkCrystal {
         // Name in the registry, title, explanation while the mouse is on it. "*" marks the ones that are kept elsewhere.
         static readonly string[] functions={
             "StartMenu|Crystal-OS-Startmenü|Mit Kacheln und Suche. Aus: Es öffnet sich wieder das bisherige Startmenü","CopyBar|Kopier-Leiste|Schmale goldene Leiste beim Kopieren und Verschieben. Aus: Fenster von Windows",
-            "Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
+            "Settings|Eigene Einstellungen|Windows + I und das Zahnrad im Startmenü öffnen das goldene Fenster. Aus: das von Windows","Search|Schnellsuche|Alt + Leertaste: Programme, letzte Dateien, Rechnen, Uhrzeiten, Befehle","Clip|Zwischenablage|Windows + V: Texte, Bilder und Dateien im Crystal-OS-Stil",
             "VolumeRing|Lautstärke-Ring|Ersetzt die Leiste von Windows bei den Lautstärke-Tasten","Mixer|Lautstärke je Programm|Strg + Lautstärke-Taste regelt nur das Programm im Vordergrund",
             "ShotNames|Screenshots mit Datum|Windows + Druck speichert in deinen Ordner „Screenshots“","*Saver|Bildschirmschoner|Nach 10 Minuten: der Ring mit Uhrzeit",
             "CamSign|Kamera- und Mikrofon-Hinweis|Oben am Bildschirm steht, wer gerade zugreift","NetWatch|Internet-Hinweis|Meldet, wenn das Internet ausfällt und wieder geht",
@@ -173,12 +174,12 @@ namespace DarkCrystal {
             "Lautstärke-Mischer|Ein Ring für jedes Programm mit Ton","Internet-Tempo messen|Herunterladen, Hochladen und Antwortzeit",
             "Festplatten prüfen|Zeigt, was sie über ihren Zustand melden","Treiber prüfen|Zeigt Geräte, die nicht richtig laufen",
             "PC auffrischen|Leert Zwischenspeicher und Papierkorb, fragt vorher","Doppelte Dateien finden|Gleicher Inhalt, Kopien kommen in den Papierkorb",
-            "Programme deinstallieren|Sucht danach nach Überbleibseln","Dateien sicher löschen|Überschreibt den Inhalt, dann ist er endgültig weg",
+            "Einstellungen|Bildschirm, Ton, Netzwerk und mehr im Crystal-OS-Stil","Programme deinstallieren|Sucht danach nach Überbleibseln","Dateien sicher löschen|Überschreibt den Inhalt, dann ist er endgültig weg",
             "Schriftart für Windows|Eine andere Schrift in Fenstern und Menüs","Screenshots öffnen|Zeigt den Ordner mit deinen Bildern"};
         public Panel(string capture):this(capture,0){}
         public Panel(string capture,int start){page=start;lean=Lean.Read();
-            this.capture=capture;preview=capture!=null;Text="Crystal OS";BackColor=Look.Back;DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;KeyPreview=true;
-            using(var g=Graphics.FromHwnd(IntPtr.Zero))zoom=preview?1.3f:Math.Min(g.DpiX/96f*1.15f,Screen.PrimaryScreen.WorkingArea.Height/660f);
+            this.capture=capture;preview=capture!=null;Text="Crystal OS";BackColor=Look.Back;DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedSingle;KeyPreview=true;
+            using(var g=Graphics.FromHwnd(IntPtr.Zero))normal=zoom=preview?1.3f:Math.Min(g.DpiX/96f*1.15f,Screen.PrimaryScreen.WorkingArea.Height/660f);
             ClientSize=new Size((int)(860*zoom),(int)(580*zoom));StartPosition=FormStartPosition.CenterScreen;
             try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch(ArgumentException){}
             schemes=Desk.Schemes();if(schemes.Count==0&&preview)schemes.AddRange("Aero Dark|DarkCrystal|DarkElegant|Glass|Material|Neon|Onyx|Volta".Split('|'));Load();
@@ -188,6 +189,8 @@ namespace DarkCrystal {
         // Pictures of the pointers in a pack. They are drawn on the colour of the row, because old pointers have no soft edges of their own.
         Bitmap Pack(string name,Color ground){string key=ground.ToArgb()+name;Bitmap b;if(!packs.TryGetValue(key,out b))packs[key]=b=Pointers.Row(Pointers.Sample(name),(int)(24*zoom),(int)(8*zoom),ground);return b;}
         protected override void Dispose(bool disposing){if(disposing){timer.Dispose();foreach(var b in packs.Values)b.Dispose();packs.Clear();}base.Dispose(disposing);}
+        // Maximized: the content grows by up to two fifths and stands in the middle of the space next to the list.
+        protected override void OnResize(EventArgs e){base.OnResize(e);if(normal==0||WindowState==FormWindowState.Minimized)return;bool full=WindowState==FormWindowState.Maximized;float to=full?Math.Min(normal*1.4f,Math.Min(ClientSize.Width/860f,ClientSize.Height/580f)):normal;shift=full?Math.Max(0,(ClientSize.Width/to-860)/2):0;if(to!=zoom){zoom=to;foreach(var b in packs.Values)b.Dispose();packs.Clear();}Invalidate();}
         int Fit(int from){return Math.Max(0,Math.Min((from+1)/2*2,(schemes.Count-Rows+1)/2*2));}
         void ReadLean(){active.Clear();foreach(var i in lean)if(preview?i.Default:i.On)active.Add(i.Id);}
         static List<StartItem> SampleStarts(){
@@ -215,7 +218,7 @@ namespace DarkCrystal {
             if(id>=80&&id<83)return new RectangleF(X0,96+(id-80)*60,400,52);if(id==83)return new RectangleF(X0,416,300,40);
             if(id>=90&&id<93)return new RectangleF(X0+416,96+(id-90)*60+7,200,38);if(id>=93&&id<99)return new RectangleF(X0+(id-93)%3*208,314+(id-93)/3*46,200,38);
             if(id>=1000)return Cell(id-1000-firstStart,96,40,47);
-            if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,92,54,63);
+            if(id>=300)return Cell(id-300,96,60,70);if(id>=200)return Cell(id-200,90,49,55);
             return Cell(id-100-first,292,36,36);
         }
         IEnumerable<int> Ids(){
@@ -227,9 +230,9 @@ namespace DarkCrystal {
             if(page==4){for(int i=firstStart;i<Math.Min(starts.Count,firstStart+Starts);i++)yield return 1000+i;yield return 53;}
             if(page==5){for(int i=0;i<lean.Count;i++)yield return 60+i;for(int id=50;id<53;id++)yield return id;}
         }
-        int At(Point p){foreach(int id in Ids())if(Place(id).Contains(p.X/zoom,p.Y/zoom))return id;return -1;}
+        int At(Point p){foreach(int id in Ids())if(Place(id).Contains(p.X/zoom-(id>=40&&id<47?0:shift),p.Y/zoom))return id;return -1;}
         bool On(int id){
-            if(preview&&id>=200&&id<300)return id!=207;
+            if(preview&&id>=200&&id<300)return id!=208;
             if(id>=200&&id<300){string key=functions[id-200].Split('|')[0];return key=="*Saver"?saver:key=="*Sound"?sound:key=="*Klang"?klang:Desk.Get(key,1)==1;}
             return false;
         }
@@ -279,8 +282,8 @@ namespace DarkCrystal {
         void Open(int tool){
             switch(tool){
                 case 0:new MixerWindow(false).Show();break;case 1:new SpeedWindow(-1).Show();break;case 2:Health.Check(true);break;case 3:Drivers.CheckAndTell(true);break;case 4:Freshen.Ask(this);break;
-                case 5:new TwinWindow().Show();break;case 6:new UninstallWindow(-1).Show();break;case 7:new ShredWindow(null).Show();break;case 8:new FontWindow(null).Show();break;
-                case 9:string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}break;
+                case 5:new TwinWindow().Show();break;case 6:Settings.Show(-1);break;case 7:new UninstallWindow(-1).Show();break;case 8:new ShredWindow(null).Show();break;case 9:new FontWindow(null).Show();break;
+                case 10:string folder=Shots.Folder;if(folder.Length>0){Directory.CreateDirectory(folder);Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});}break;
             }
         }
         static void StartGlow(){Process.Start(new ProcessStartInfo(Path.Combine(Desk.Folder,"CrystalPanel.exe"),"--background --silent"){UseShellExecute=false});}
@@ -296,7 +299,7 @@ namespace DarkCrystal {
         void Choice(Graphics g,int id,string text,bool on){var r=Place(id);Box(g,r,10,on?Lit:hover==id?Over:Card,on?Look.Blend(Lit,Look.Light,.6f):Color.Transparent);Look.Text(g,text,on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Light:Look.Soft,new RectangleF(r.X+4,r.Y-1,r.Width-8,r.Height),StringAlignment.Center,false);}
         protected override void OnPaint(PaintEventArgs e){
             Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.Clear(Look.Back);g.ScaleTransform(zoom,zoom);
-            using(var b=new SolidBrush(Side))g.FillRectangle(b,0,0,180,580);
+            using(var b=new SolidBrush(Side))g.FillRectangle(b,0,0,180,Math.Max(580,ClientSize.Height/zoom+1));
             float turn=clock.ElapsedMilliseconds%4200/4200f;Small(g,90,56,27,turn);Look.Text(g,"Crystal OS","Segoe UI Semibold",16,Look.Ink,new RectangleF(10,96,160,26),StringAlignment.Center,false);
             for(int i=0;i<6;i++){
                 var r=Place(40+i);bool on=page==i;if(on||hover==40+i)Box(g,r,10,on?Lit:Over,Color.Transparent);if(on)Box(g,new RectangleF(r.X,r.Y+11,3,r.Height-22),1.5f,Look.Light,Color.Transparent);
@@ -304,7 +307,7 @@ namespace DarkCrystal {
             }
             string fresh=preview?"Update laden":Updates.Text;updateShown=fresh;
             if(fresh.Length>0){var r=Place(46);bool ready=preview||Updates.Now==Updates.State.Ready;if(ready)Box(g,r,17,hover==46?Look.Spark:Look.Light,Color.Transparent);Look.Text(g,fresh,ready?"Segoe UI Semibold":"Segoe UI",13,ready?Look.Back:Updates.Now==Updates.State.Failed?Look.Danger:Look.Quiet,new RectangleF(r.X,r.Y-1,r.Width,r.Height),StringAlignment.Center,false);}
-            Look.Text(g,heads[page],"Segoe UI Light",27,Look.Ink,new RectangleF(X0-1,20,620,38),StringAlignment.Near,false);Look.Text(g,hints[page],"Segoe UI",14,Look.Quiet,new RectangleF(X0,56,620,24),StringAlignment.Near,false);
+            g.TranslateTransform(shift,0);Look.Text(g,heads[page],"Segoe UI Light",27,Look.Ink,new RectangleF(X0-1,20,620,38),StringAlignment.Near,false);Look.Text(g,hints[page],"Segoe UI",14,Look.Quiet,new RectangleF(X0,56,620,24),StringAlignment.Near,false);
             if(page==0)DrawLook(g);
             else if(page==1)for(int i=0;i<functions.Length;i++)Row(g,200+i,functions[i].Split('|')[1],On(200+i));
             else if(page==2)for(int i=0;i<tools.Length;i++){var r=Place(300+i);bool lit=hover==300+i;Box(g,r,10,lit?Over:Card,Color.Transparent);Look.Text(g,tools[i].Split('|')[0],"Segoe UI",15,lit?Look.Light:Look.Ink,new RectangleF(r.X+16,r.Y-1,r.Width-56,r.Height),StringAlignment.Near,false);
@@ -327,7 +330,7 @@ namespace DarkCrystal {
             Label(g,"Hintergrund",176);Choice(g,10,"Leuchtender Ring",own&&animated);Choice(g,11,"Stiller Ring",own&&!animated);Choice(g,12,"Eigenes Bild …",!own);
             Label(g,"Mauszeiger",264);Box(g,new RectangleF(X0,288,616,152),10,Card,Color.Transparent);
             for(int i=first;i<Math.Min(schemes.Count,first+Rows);i++){
-                var r=Place(100+i);bool on=schemes[i]==scheme;if(on||hover==100+i)Box(g,new RectangleF(r.X+6,r.Y+1,r.Width-12,r.Height-2),7,on?Lit:Over,Color.Transparent);Look.Dot(g,r.X+22,r.Y+18,on?4:2.6f,on?Look.Light:Dim);var pack=Pack(schemes[i],on?Lit:hover==100+i?Over:Card);var keep=g.Save();g.ResetTransform();g.DrawImageUnscaled(pack,(int)((r.Right-142)*zoom),(int)((r.Y+6)*zoom));g.Restore(keep);
+                var r=Place(100+i);bool on=schemes[i]==scheme;if(on||hover==100+i)Box(g,new RectangleF(r.X+6,r.Y+1,r.Width-12,r.Height-2),7,on?Lit:Over,Color.Transparent);Look.Dot(g,r.X+22,r.Y+18,on?4:2.6f,on?Look.Light:Dim);var pack=Pack(schemes[i],on?Lit:hover==100+i?Over:Card);var keep=g.Save();g.ResetTransform();g.DrawImageUnscaled(pack,(int)((r.Right-142+shift)*zoom),(int)((r.Y+6)*zoom));g.Restore(keep);
                 Look.Text(g,Pointers.Show(schemes[i]),on?"Segoe UI Semibold":"Segoe UI",14,on?Look.Ink:hover==100+i?Look.Light:Look.Soft,new RectangleF(r.X+36,r.Y-1,r.Width-182,r.Height),StringAlignment.Near,false);
             }
             if(schemes.Count>Rows){float part=Math.Max(18,136f*Rows/schemes.Count),y=296+(136-part)*first/Math.Max(1,Fit(9999));Box(g,new RectangleF(X0+606,y,4,part),2,Color.FromArgb(80,80,87),Color.Transparent);}
@@ -348,6 +351,7 @@ namespace DarkCrystal {
             SetProcessDPIAware();
             if(args.Length>1&&args[0]=="--capture"){Application.Run(new Panel(Path.GetFullPath(args[1]),args.Length>2?int.Parse(args[2]):0));return 0;}
             if(args.Length>2&&args[0]=="--probe")return Probe.Run(args[1],Path.GetFullPath(args[2]));
+            if(args.Length>0&&args[0]=="--settings")return Settings.Run(args);
             if(args.Length>0&&args[0]=="--update")return Updates.Elevated();
             if(args.Length>0&&args[0]=="--autostart")return StartItem.Elevated(args);
             if(args.Length>0&&args[0]=="--shred"){var files=new string[args.Length-1];Array.Copy(args,1,files,0,files.Length);Application.Run(new ShredWindow(files));return 0;}
@@ -361,6 +365,7 @@ namespace DarkCrystal {
                 if(Array.IndexOf(args,"--silent")<0&&Desk.Get("Sound",1)==1)try{Chime();}catch(InvalidOperationException){}
                 bool first;using(var one=new Mutex(true,"Local\\CrystalGlow",out first)){if(!first)return 0;Application.Run(new Helper());}return 0;
             }
+            int page;if(args.Length>1&&args[0]=="--page"&&int.TryParse(args[1],out page)){Application.Run(new Panel(null,Math.Max(0,Math.Min(5,page))));return 0;}
             Application.Run(new Panel(null,args.Length>0&&args[0].StartsWith("/c",StringComparison.OrdinalIgnoreCase)?1:0));return 0;
         }
     }

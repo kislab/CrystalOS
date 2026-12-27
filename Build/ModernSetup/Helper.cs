@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.OleDb;
@@ -24,7 +24,7 @@ namespace DarkCrystal {
     sealed class Helper : ApplicationContext {
         [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};readonly Stopwatch age=Stopwatch.StartNew();
-        Glow glow;IntPtr glowHandle;Strip strip;IntPtr stripHandle;readonly Dictionary<string,Tile> tiles=new Dictionary<string,Tile>();readonly Dictionary<string,IntPtr> handles=new Dictionary<string,IntPtr>();Volume volume;Search search;Shots shots;Clip clip;Eye eye;NetWatch net;CopyBar copy;StartMenu start;UsbSign usb;DateTime disks=DateTime.MinValue;bool driversChecked=false;int failed=0;
+        Glow glow;IntPtr glowHandle;Strip strip;IntPtr stripHandle;readonly Dictionary<string,Tile> tiles=new Dictionary<string,Tile>();readonly Dictionary<string,IntPtr> handles=new Dictionary<string,IntPtr>();Volume volume;Search search;Shots shots;Clip clip;Eye eye;NetWatch net;CopyBar copy;StartMenu start;SettingsKey settings;UsbSign usb;DateTime disks=DateTime.MinValue;bool driversChecked=false;int failed=0;
         public Helper(){System.Threading.ThreadPool.QueueUserWorkItem(delegate{try{Symbols.Follow();}catch(Exception){}});timer.Tick+=delegate{Look();};timer.Start();Look();}
         static bool On(string name){return Desk.Get(name,1)==1;}
         // One broken part must not take the others with it, and must not be retried forever.
@@ -43,6 +43,7 @@ namespace DarkCrystal {
             Try(delegate{if(On("Search")!=(search!=null)){if(search!=null){search.Dispose();search=null;}else search=new Search();}if(search!=null)search.Register();});
             Try(delegate{if(On("CopyBar")!=(copy!=null)){if(copy!=null){copy.Dispose();copy=null;}else copy=new CopyBar();}if(copy!=null)copy.Check();});
             Try(delegate{if(On("StartMenu")!=(start!=null)){if(start!=null){start.Dispose();start=null;}else start=new StartMenu(true);}if(start!=null)start.Check();});
+            Try(delegate{if(On("Settings")!=(settings!=null)){if(settings!=null){settings.Dispose();settings=null;}else settings=new SettingsKey();}});
             Try(delegate{if(On("ShotNames")!=(shots!=null)){if(shots!=null){shots.Dispose();shots=null;}else shots=new Shots();}if(shots!=null)shots.Check();});
             Try(delegate{if(On("Clip")!=(clip!=null)){if(clip!=null){clip.Dispose();clip=null;}else clip=new Clip(true);}});
             Try(delegate{if(On("CamSign")!=(eye!=null)){if(eye!=null){eye.Dispose();eye=null;}else eye=new Eye();}if(eye!=null)eye.Check();});
@@ -83,7 +84,7 @@ namespace DarkCrystal {
     sealed class Volume : IDisposable {
         [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator{}
         [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnumerator{int NotImpl();[PreserveSig] int GetDefaultAudioEndpoint(int flow,int role,out IDevice device);}
-        [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice{[PreserveSig] int Activate(ref Guid id,int context,IntPtr parameters,[MarshalAs(UnmanagedType.IUnknown)] out object result);}
+        [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice{[PreserveSig] int Activate(ref Guid id,int context,IntPtr parameters,[MarshalAs(UnmanagedType.IUnknown)] out object result);int NotUsed();[PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);}
         [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVolume{
             int A();int B();int C();int D();[PreserveSig] int SetScalar(float level,IntPtr context);int E();[PreserveSig] int GetScalar(out float level);
             int F();int G();int H();int I();[PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute,IntPtr context);[PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
@@ -100,6 +101,7 @@ namespace DarkCrystal {
         }
         public void Check(){float level;bool mute;usable=Read(out level,out mute);}
         static IVolume Open(){return Device(typeof(IVolume).GUID) as IVolume;}
+        public static string DefaultId(bool input){IDevice device;string id;var list=(IEnumerator)new Enumerator();return list.GetDefaultAudioEndpoint(input?1:0,1,out device)==0&&device!=null&&device.GetId(out id)==0?id:"";}
         // One of the interfaces of the current output device, null when there is none.
         public static object Device(Guid id){
             object result;IDevice device;var list=(IEnumerator)new Enumerator();if(list.GetDefaultAudioEndpoint(0,1,out device)!=0||device==null)return null;
@@ -348,7 +350,7 @@ namespace DarkCrystal {
             string question=hit.Target.StartsWith("cmd:")?Commands.Question(hit.Target):null;if(question!=null&&sure!=hit.Target){sure=hit.Target;asked=DateTime.Now;hit.Name=question;Invalidate();return;}if(question!=null&&(DateTime.Now-asked).TotalMilliseconds<600)return; // a double click is not a second answer
             Hide();
             try{
-                if(hit.Target.StartsWith("cmd:"))Commands.Run(hit.Target,Handle);
+                if((hit.Kind=="Programm"||hit.Kind=="Einstellung")&&Settings.Take(hit.Target))return;if(hit.Target.StartsWith("cmd:"))Commands.Run(hit.Target,Handle);
                 else if(hit.Target.StartsWith("copy:"))Clipboard.SetText(hit.Target.Substring(5));
                 else if(hit.Kind=="Programm")Process.Start(new ProcessStartInfo("explorer.exe","\"shell:AppsFolder\\"+hit.Target+"\""){UseShellExecute=false});
                 else Process.Start(new ProcessStartInfo(hit.Target){UseShellExecute=true});
@@ -590,6 +592,7 @@ namespace DarkCrystal {
                     g.Clear(Color.FromArgb(40,40,46));g.DrawImageUnscaled(parts[0],5,5);g.DrawImageUnscaled(parts[1],5,200);g.DrawImageUnscaled(parts[2],5,395-180+0);g.DrawImageUnscaled(parts[3],520,5);foreach(var p in parts)p.Dispose();
                 }
             }
+            else if(what.StartsWith("settings")){string w=what.Substring(8);if(w=="werte"){File.WriteAllText(file,Settings.Values(),new UTF8Encoding(false));return 0;}if(w=="gleich"||w=="gleichton"){File.WriteAllText(file,Settings.Again(w=="gleichton"),new UTF8Encoding(false));return 0;}bool live=w.StartsWith("echt");if(live)w=w.Substring(4);int p;b=int.TryParse(w,out p)?Settings.Picture(p,"",live):Settings.Picture(0,w,live);}
             else if(what=="saver"){b=new Bitmap(1600,900);using(var g=Graphics.FromImage(b))Saver.Draw(g,1600,900,31000,new DateTime(2026,12,26,15,42,0));}
             else if(what=="search"){
                 var apps=new List<Search.Hit>();foreach(string n in "Steam|StreamFab|Einstellungen|StartAllBack|Discord".Split('|'))apps.Add(new Search.Hit{Name=n,Kind="Programm",Target=n});
@@ -622,10 +625,10 @@ namespace DarkCrystal {
                 int edge=Buttons.Read();say("Taskleiste: Programmsymbole reichen bis "+edge,edge<=SystemInformation.VirtualScreen.Right);
             }
             // Every background part is created once, without showing it and without the hot key.
-            foreach(var part in new Dictionary<string,Func<IDisposable>>{{"Lautstärke-Ring",delegate{var v=new Volume();v.Check();return v;}},{"Suche",delegate{return new Search();}},{"Startmenü",delegate{return new StartMenu(false);}},{"Zwischenablage",delegate{return new Clip(false);}},{"Kamera-Anzeige",delegate{return new Eye();}},{"USB-Meldung",delegate{return new UsbSign();}},{"Sicher-löschen-Fenster",delegate{return new ShredWindow(null);}},{"Internet-Meldung",delegate{return new NetWatch();}},{"Tempo-Fenster",delegate{return new SpeedWindow(-1);}},{"Mischer",delegate{return new MixerWindow(false);}},{"Schrift-Fenster",delegate{return new FontWindow(null);}},{"Deinstallieren-Fenster",delegate{return new UninstallWindow(-1);}},{"Uhr-Widget",delegate{return new Widget();}},{"Musik-Widget",delegate{return new Music();}},{"Speicher-Widget",delegate{return new Drives();}}}){try{using(part.Value()){}say(part.Key+" startet",true);}catch(Exception ex){say(part.Key+": "+ex,false);}}
+            foreach(var part in new Dictionary<string,Func<IDisposable>>{{"Lautstärke-Ring",delegate{var v=new Volume();v.Check();return v;}},{"Suche",delegate{return new Search();}},{"Startmenü",delegate{return new StartMenu(false);}},{"Zwischenablage",delegate{return new Clip(false);}},{"Einstellungen",delegate{return new Settings(0,true,"");}},{"Kamera-Anzeige",delegate{return new Eye();}},{"USB-Meldung",delegate{return new UsbSign();}},{"Sicher-löschen-Fenster",delegate{return new ShredWindow(null);}},{"Internet-Meldung",delegate{return new NetWatch();}},{"Tempo-Fenster",delegate{return new SpeedWindow(-1);}},{"Mischer",delegate{return new MixerWindow(false);}},{"Schrift-Fenster",delegate{return new FontWindow(null);}},{"Deinstallieren-Fenster",delegate{return new UninstallWindow(-1);}},{"Uhr-Widget",delegate{return new Widget();}},{"Musik-Widget",delegate{return new Music();}},{"Speicher-Widget",delegate{return new Drives();}}}){try{using(part.Value()){}say(part.Key+" startet",true);}catch(Exception ex){say(part.Key+": "+ex,false);}}
             string copied=CopyBar.Test(),menu=StartMenu.Test(),keyed=StartKeys.Test();say("Kopier-Leiste liest Windows richtig "+copied,copied.Length==0);say("Startmenü: Plätze, Anheften, Symbole "+menu,menu.Length==0);say("Startmenü: Windows-Taste und Startknopf "+keyed,keyed.Length==0);
             using(var me=Process.GetCurrentProcess())t.AppendLine("     Speicher: "+me.PrivateMemorySize64/1048576+" MB");
-            string media=Media.Test();say("Musik: "+(media??"keine Antwort"),media!=null);say("Laufwerke: "+Drives.Read().Count,Drives.Read().Count>0);
+            string set1=Settings.Test(),set2=Pc.Test();say("Einstellungen: Seiten, Suche, Plätze "+set1,set1.Length==0);say("Einstellungen: Bildschirm-Daten "+set2,set2.Length==0);string media=Media.Test();say("Musik: "+(media??"keine Antwort"),media!=null);say("Laufwerke: "+Drives.Read().Count,Drives.Read().Count>0);
             bool places=true;var design=new SizeF(248,92);foreach(var screen in new[]{new Rectangle(0,0,1920,1080),new Rectangle(0,0,1366,768),new Rectangle(0,0,3440,1440)})foreach(int size in new[]{60,100,175,220})foreach(int px in new[]{0,3333,10000}){
                 var r=Tile.Place(screen,design,340,px,7000,size);var v=Tile.Store(screen,r,design);var again=Tile.Place(screen,design,340,v[0],v[1],v[2]);if(!screen.Contains(r)||Math.Abs(again.X-r.X)>1||Math.Abs(again.Y-r.Y)>1||Math.Abs(again.Width-r.Width)>design.Width*screen.Height/90000f+1)places=false;}
             var home=Tile.Place(new Rectangle(0,0,1600,900),design,340,-1,-1,100);say("Widget-Plätze auf allen Bildschirmgrößen",places&&home==new Rectangle(1324,340,248,92)&&new Rectangle(0,0,800,600).Contains(Tile.Place(new Rectangle(0,0,800,600),new SizeF(248,300),28,99999,99999,999)));

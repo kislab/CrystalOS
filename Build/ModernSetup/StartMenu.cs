@@ -115,7 +115,7 @@ namespace DarkCrystal {
             if(act.StartsWith("cmd:")&&Commands.Question(act)!=null){if(sure!=act){sure=act;asked=DateTime.Now;if(s.Hit!=null)s.Hit.Name=Commands.Question(act);Invalidate();return;}if((DateTime.Now-asked).TotalMilliseconds<600)return;}
             Hide();
             try{
-                if(act.StartsWith("cmd:"))Commands.Run(act,Handle);else if(act.StartsWith("copy:"))Clipboard.SetText(act.Substring(5));
+                if((act.StartsWith("open:")||s.Hit!=null&&(s.Hit.Kind=="Programm"||s.Hit.Kind=="Einstellung"))&&Settings.Take(act.StartsWith("open:")?act.Substring(5):act))return;if(act.StartsWith("cmd:"))Commands.Run(act,Handle);else if(act.StartsWith("copy:"))Clipboard.SetText(act.Substring(5));
                 else if(act.StartsWith("open:"))Process.Start(new ProcessStartInfo(act.Substring(5)){UseShellExecute=true});
                 else if(s.Hit.Kind=="Programm")Process.Start(new ProcessStartInfo("explorer.exe","\"shell:AppsFolder\\"+act+"\""){UseShellExecute=false});
                 else Process.Start(new ProcessStartInfo(act){UseShellExecute=true});
@@ -127,7 +127,7 @@ namespace DarkCrystal {
             menu.Items.Add(on?"Vom Start lösen":Pinned().Count<Most?"An Start anheften":"Start ist voll, erst etwas lösen",null,delegate{Pin(hit,!on);}).Enabled=on||Pinned().Count<Most;menu.Items.Add("Als Administrator starten",null,delegate{Admin(hit);});menu.Items.Add("Deinstallieren …",null,delegate{Hide();var w=new UninstallWindow(-1);w.Show();w.Activate();});
             foreach(ToolStripItem i in menu.Items)i.Padding=new Padding((int)(6*zoom),(int)(5*zoom),(int)(6*zoom),(int)(5*zoom));menu.Closed+=delegate{try{BeginInvoke(new Action(delegate{if(Visible&&ActiveForm!=this)Hide();}));}catch(InvalidOperationException){}};menu.Show(this,p);
         }
-        sealed class Dark : ToolStripProfessionalRenderer {
+        internal sealed class Dark : ToolStripProfessionalRenderer {
             protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){using(var b=new SolidBrush(e.Item.Selected&&e.Item.Enabled?Lit:Field))e.Graphics.FillRectangle(b,new Rectangle(Point.Empty,e.Item.Size));}
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){e.Graphics.Clear(Field);}
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using(var p=new Pen(Edge))e.Graphics.DrawRectangle(p,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}
@@ -254,7 +254,7 @@ namespace DarkCrystal {
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder text,int size);
         [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint count,Input[] inputs,int size);
         [StructLayout(LayoutKind.Sequential)] struct Input{public int Type;int pad;public ushort Key,Scan;public uint Flags,Time;public IntPtr Extra;long rest;}
-        static readonly IntPtr Mark=new IntPtr(0x43525953);
+        static readonly IntPtr Mark=new IntPtr(0x43525953);public static volatile bool Joined; // set by our other hooks when they keep a key: the Windows key was not pressed alone
         // Pure logic, so it can be tested without a keyboard. 0 let through, 1 swallow, 2 swallow and open, 3 replace the release and open.
         public sealed class Logic {
             int held=0;bool alone=false,escape=false,click=false;
@@ -285,7 +285,7 @@ namespace DarkCrystal {
                 int m=message.ToInt32(),key=Marshal.ReadInt32(data);bool press=m==0x100||m==0x104;
                 // After Windows + L the release is never seen here. The state of the key does not contain this press yet.
                 if(press&&(key==0x5B||key==0x5C)&&!KeyHook.Down(0x5B)&&!KeyHook.Down(0x5C))logic.Release();
-                int what=logic.Key(key,press,KeyHook.Down(0x11)&&!KeyHook.Down(0x10)&&!KeyHook.Down(0x12));
+                if(Joined){Joined=false;logic.Other();}int what=logic.Key(key,press,KeyHook.Down(0x11)&&!KeyHook.Down(0x10)&&!KeyHook.Down(0x12));
                 if(what==3){
                     // Another key before the release: Windows takes it for a combination and keeps its own menu closed.
                     var send=new[]{Make(0xE8,false),Make(0xE8,true),Make(key,true)};if(SendInput(3,send,Marshal.SizeOf(typeof(Input)))==3){Tell();return new IntPtr(1);}
